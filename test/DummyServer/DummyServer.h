@@ -88,6 +88,13 @@ struct OPCUAServer {
   void setValue(std::string nodeName, const std::vector<UA_Boolean>& t, const size_t& length = 1);
 
   UA_Variant* getValue(std::string nodeName);
+
+  void fireEvent(UA_UInt16 severity, UA_Int32 validity, const std::string& sourceName);
+
+  // Helper functions to add an event type and a property to the server (see
+  // [void_type.cpp](https://github.com/ChimeraTK/ControlSystemAdapter-OPC-UA-Adapter/blob/master/src/void_type.cpp))
+  UA_StatusCode addEventProperty(UA_NodeId eventNodeId, char* property_name, UA_NodeId dtype);
+  UA_StatusCode add_void_event_type();
 };
 
 template<typename UAType>

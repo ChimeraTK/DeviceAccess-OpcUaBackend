@@ -249,6 +249,7 @@ void OPCUAServer::start() {
   server = UA_Server_newWithConfig(&config);
 
   addVariables();
+  add_void_event_type();
   configured = true;
   running = true;
   // run the server
@@ -322,6 +323,81 @@ UA_Variant* OPCUAServer::getValue(std::string nodeName) {
   UA_Variant* data = UA_Variant_new();
   UA_Server_readValue(server, UA_NODEID_STRING(1, &nodeName[0]), data);
   return data;
+}
+
+/*
+ * declare the eventtype for void nodes and add it to the server
+ * */
+UA_StatusCode OPCUAServer::addEventProperty(UA_NodeId eventNodeId, char* property_name, UA_NodeId dtype) {
+  UA_NodeId propertyNodeId;
+  UA_VariableAttributes vattr = UA_VariableAttributes_default;
+  vattr.dataType = dtype;
+  vattr.displayName = UA_LOCALIZEDTEXT(const_cast<char*>("en-us"), property_name);
+  vattr.accessLevel = UA_ACCESSLEVELMASK_READ;
+  std::string nodeName = std::string("VoidEventType_") + property_name;
+  UA_NodeId void_event_property_NodeId = UA_NODEID_STRING(1, const_cast<char*>(nodeName.c_str()));
+  UA_StatusCode retval =
+      UA_Server_addVariableNode(server, void_event_property_NodeId, eventNodeId, UA_NS0ID(HASPROPERTY),
+          UA_QUALIFIEDNAME(0, property_name), UA_NS0ID(PROPERTYTYPE), vattr, nullptr, &propertyNodeId);
+  if(retval != UA_STATUSCODE_GOOD) {
+    std::string error_message = "Failed to add the property ";
+    error_message.append(property_name);
+    error_message.append(" with StatusCode ");
+    error_message.append(UA_StatusCode_name(retval));
+    throw std::logic_error(error_message);
+  }
+  retval = UA_Server_addReference(
+      server, propertyNodeId, UA_NS0ID(HASMODELLINGRULE), UA_NS0EXID(MODELLINGRULE_MANDATORY), true);
+  if(retval != UA_STATUSCODE_GOOD) {
+    std::string error_message = "Failed to set the reference to property ";
+    error_message.append(property_name);
+    error_message.append(" mandatory with StatusCode ");
+    error_message.append(UA_StatusCode_name(retval));
+    throw std::logic_error(error_message);
+  }
+  return retval;
+}
+
+UA_StatusCode OPCUAServer::add_void_event_type() {
+  UA_ObjectTypeAttributes attr = UA_ObjectTypeAttributes_default;
+  attr.displayName = UA_LOCALIZEDTEXT(const_cast<char*>("en-US"), const_cast<char*>("VoidEventType"));
+  attr.description = UA_LOCALIZEDTEXT(const_cast<char*>("en-US"), const_cast<char*>("The EventType for void nodes"));
+  UA_NodeId void_event_NodeId = UA_NODEID_STRING(1, const_cast<char*>("VoidEventType"));
+  UA_StatusCode retval = UA_Server_addObjectTypeNode(server, void_event_NodeId, UA_NS0ID(BASEEVENTTYPE),
+      UA_NS0ID(HASSUBTYPE), UA_QUALIFIEDNAME(1, const_cast<char*>("VoidEventType")), attr, nullptr, nullptr);
+  if(retval != UA_STATUSCODE_GOOD) {
+    std::string error_message = "Failed to add the VoidEventType with StatusCode ";
+    error_message.append(UA_StatusCode_name(retval));
+    throw std::logic_error(error_message);
+  }
+  retval |= addEventProperty(void_event_NodeId, const_cast<char*>("Description"), UA_TYPES[UA_TYPES_STRING].typeId);
+  retval |= addEventProperty(void_event_NodeId, const_cast<char*>("Type"), UA_TYPES[UA_TYPES_STRING].typeId);
+  retval |= addEventProperty(void_event_NodeId, const_cast<char*>("Validity"), UA_TYPES[UA_TYPES_INT32].typeId);
+  return retval;
+}
+
+void OPCUAServer::fireEvent(UA_UInt16 severity, UA_Int32 validity, const std::string& sourceName) {
+  // Build event fields using KeyValueMap
+  UA_KeyValueMap eventFields = UA_KEYVALUEMAP_NULL;
+  // Set Vality
+  UA_KeyValueMap_setScalar(
+      &eventFields, UA_QUALIFIEDNAME(0, const_cast<char*>("/Validity")), &validity, &UA_TYPES[UA_TYPES_INT32]);
+  UA_String uaSourceName = UA_STRING(const_cast<char*>(sourceName.c_str()));
+  UA_KeyValueMap_setScalar(
+      &eventFields, UA_QUALIFIEDNAME(0, const_cast<char*>("/SourceName")), &uaSourceName, &UA_TYPES[UA_TYPES_STRING]);
+  // Set Type
+  UA_String eventType = UA_String_fromChars("Void");
+  UA_KeyValueMap_setScalar(
+      &eventFields, UA_QUALIFIEDNAME(0, const_cast<char*>("/Type")), &eventType, &UA_TYPES[UA_TYPES_STRING]);
+  // Set message
+  UA_LocalizedText eventMessage =
+      UA_LOCALIZEDTEXT(const_cast<char*>("en-US"), const_cast<char*>("ChimeraTK::Void written."));
+
+  UA_String_clear(&eventType);
+  UA_NodeId void_event_NodeId = UA_NODEID_STRING(1, const_cast<char*>("VoidEventType"));
+  UA_StatusCode retval = UA_Server_createEvent(
+      server, UA_NS0ID(SERVER), void_event_NodeId, severity, eventMessage, &eventFields, nullptr, nullptr);
+  UA_KeyValueMap_clear(&eventFields);
 }
 
 void OPCUAServer::setValue(std::string nodeName, const std::vector<UA_Boolean>& t, const size_t& length) {

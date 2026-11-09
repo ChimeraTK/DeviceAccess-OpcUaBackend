@@ -5,4 +5,12 @@
   <pv range="2:4" ns="1" name="Test/newNameArray">Dummy/array/int32</pv>
   <pv range="2" ns="1" name="Test/newNameArraySingleElement">Dummy/array/int32</pv>
   <pv ns="1" name="Test/newNameArrayLong">Dummy/array/int32</pv>
+  <event isChimeraTKEvent="false">
+    <targetName>Dummy/events/arbitraryEvent</targetName>
+    <filter>/SourceName == String "Dummy/events/arbitraryEvent"</filter>
+  </event>
+  <event isChimeraTKEvent="true" queueSize="100">
+    <targetName>Dummy/events/ctkEvent</targetName>
+  </event>
+
 </ctk:opcua_map>
