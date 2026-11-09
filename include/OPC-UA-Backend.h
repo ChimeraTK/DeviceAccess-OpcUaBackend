@@ -222,6 +222,17 @@ namespace ChimeraTK {
         const UA_NodeId& node, const std::shared_ptr<std::string>& nodeName = nullptr, const std::string& range = "");
 
     /**
+     * Add a catalogue entry for an event.
+     *
+     * \param nodeName The name of the target register name.
+     * \param sourceNode The node that triggered the event.
+     * \param filter The event filter that is used to filter the events.
+     * \param queueSize The size of the event queue.
+     */
+    void addCatalogueEntryEvent(const std::shared_ptr<std::string>& nodeName, const UA_NodeId& sourceNode,
+        const UA_EventFilter& filter, const uint32_t& queueSize);
+
+    /**
      * Browse for nodes of type Variable.
      * If type Object is found move into the object and recall browseRecursive.
      */

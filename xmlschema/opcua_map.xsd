@@ -6,54 +6,120 @@
 
 	<xs:annotation>
 		<xs:documentation xml:lang="en"> Map file description schema for ChimeraTK
-			DeviceAccess-OpcUaBackend. Using a map file is optional and allows to define single PVs
-			that are to be subscribed from the target OPC UA server. Alternatively, it is also
-			possible to connect to an OPC UA server without a map file. In that case the server will
-			be browsed and all PVs are added to the device. This only works for OPC UA servers that
-			are created using the ChimeraTK OPC UA control system adapter! </xs:documentation>
+			DeviceAccess-OpcUaBackend. Using a map file is optional and allows to define single PVs that
+			are to be subscribed from the target OPC UA server. Alternatively, it is also possible to
+			connect to an OPC UA server without a map file. In that case the server will be browsed and
+			all PVs are added to the device. This only works for OPC UA servers that are created using the
+			ChimeraTK OPC UA control system adapter! </xs:documentation>
 	</xs:annotation>
 
 	<xs:element name="opcua_map" type="ctkbackend:opcua_mapType" />
 	<xs:complexType name="pvType">
 		<xs:simpleContent>
 			<xs:annotation>
-				<xs:documentation xml:lang="en"> The node id, which might be an integer in case of a
-					numeric node identifier or a string in case of a string node identifier. </xs:documentation>
+				<xs:documentation xml:lang="en"> The node id, which might be an integer in case of a numeric
+					node identifier or a string in case of a string node identifier. </xs:documentation>
 			</xs:annotation>
 			<xs:extension base="ctkbackend:nonEmptyString">
 				<xs:attribute type="ctkbackend:nonEmptyString"
 					name="range">
 					<xs:annotation>
-						<xs:documentation xml:lang="en"> An indexRange string as defined in the OPC
-							UA standard. Here we only handle one dimension so possible ranges are: -
-							"2" to select the second element only - "2:5" to select the array
-							elements 2 to 5 </xs:documentation>
+						<xs:documentation xml:lang="en"> An indexRange string as defined in the OPC UA standard.
+							Here we only handle one dimension so possible ranges are: - "2" to select the second
+							element only - "2:5" to select the array elements 2 to 5 </xs:documentation>
 					</xs:annotation>
 				</xs:attribute>
 				<xs:attribute type="xs:byte" name="ns" use="required">
 					<xs:annotation>
-						<xs:documentation xml:lang="en"> The namespace of the node the be
-							subscribed. </xs:documentation>
+						<xs:documentation xml:lang="en"> The namespace of the node the be subscribed. </xs:documentation>
 					</xs:annotation>
 				</xs:attribute>
 				<xs:attribute type="ctkbackend:nonEmptyString"
 					name="name">
 					<xs:annotation>
-						<xs:documentation xml:lang="en"> Name of the node as it will appear in the
-							device. If not given the name will be constructed from the node name. </xs:documentation>
+						<xs:documentation xml:lang="en"> Name of the node as it will appear in the device. If
+							not given the name will be constructed from the node name. </xs:documentation>
 					</xs:annotation>
 				</xs:attribute>
 			</xs:extension>
 		</xs:simpleContent>
 	</xs:complexType>
+	<xs:complexType name="sourceNodeType">
+		<xs:simpleContent>
+			<xs:annotation>
+				<xs:documentation xml:lang="en"> The node id of the event source, which might be an integer
+					in case of a numeric node identifier or a string in case of a string node identifier. </xs:documentation>
+			</xs:annotation>
+			<xs:extension base="ctkbackend:nonEmptyString">
+				<xs:attribute type="xs:byte" name="ns" use="required">
+					<xs:annotation>
+						<xs:documentation xml:lang="en"> The namespace of the event source node. </xs:documentation>
+					</xs:annotation>
+				</xs:attribute>
+			</xs:extension>
+		</xs:simpleContent>
+	</xs:complexType>
+	<xs:complexType name="eventType">
+		<xs:all>
+			<xs:element type="ctkbackend:nonEmptyString" name="targetName">
+				<xs:annotation>
+					<xs:documentation xml:lang="en"> Name of the event as it will appear in the device. The
+						register is a void register that can only be read with AccessMode::wait_for_new_data. </xs:documentation>
+				</xs:annotation>
+			</xs:element>
+			<xs:element type="ctkbackend:nonEmptyString" name="filter" minOccurs="0">
+				<xs:annotation>
+					<xs:documentation xml:lang="en"> Optional where clause of the event filter (without the
+						leading WHERE), e.g. /SourceName == String "MyEvent". The select clause is created by
+						the backend. In case of isChimeraTKEvent="true" the filter is combined (AND) with a
+						condition on /SourceName being equal to targetName. </xs:documentation>
+				</xs:annotation>
+			</xs:element>
+			<xs:element type="ctkbackend:sourceNodeType" name="sourceNode" minOccurs="0">
+				<xs:annotation>
+					<xs:documentation xml:lang="en"> Optional node that emits the event. If not given the
+						Server object (ns=0;i=2253) is used. </xs:documentation>
+				</xs:annotation>
+			</xs:element>
+		</xs:all>
+		<xs:attribute name="isChimeraTKEvent" use="required">
+			<xs:annotation>
+				<xs:documentation xml:lang="en"> Set to true if the event is created by the ChimeraTK OPC UA
+					control system adapter (void events including a validity field). In that case the event is
+					selected by its source name given in targetName. If you need to rename the register in the
+					Device consider using the logical name mapping backend.</xs:documentation>
+			</xs:annotation>
+			<xs:simpleType>
+				<xs:restriction base="xs:string">
+					<xs:enumeration value="true" />
+					<xs:enumeration value="false" />
+				</xs:restriction>
+			</xs:simpleType>
+		</xs:attribute>
+		<xs:attribute name="queueSize" type="xs:unsignedInt" default="100">
+			<xs:annotation>
+				<xs:documentation xml:lang="en"> Size of the server side queue of the monitored item. Events
+					that are fired faster than they are published are queued. If the queue overflows events
+					are lost. In that case an event of type EventQueueOverflowEventType if emitted by the
+					server. A warning is generated by the backend, but it is not counted as event of the
+					device meaning the corresponding Void register is not updated.</xs:documentation>
+			</xs:annotation>
+		</xs:attribute>
+	</xs:complexType>
 	<xs:complexType name="opcua_mapType">
-		<xs:sequence maxOccurs="unbounded">
+		<xs:choice maxOccurs="unbounded">
 			<xs:element type="ctkbackend:pvType" name="pv">
 				<xs:annotation>
 					<xs:documentation xml:lang="en"> Information about the PV to be subscribed. </xs:documentation>
 				</xs:annotation>
 			</xs:element>
-		</xs:sequence>
+			<xs:element type="ctkbackend:eventType" name="event">
+				<xs:annotation>
+					<xs:documentation xml:lang="en"> Information about an event to be subscribed. Events are
+						only supported using an xml based map file. </xs:documentation>
+				</xs:annotation>
+			</xs:element>
+		</xs:choice>
 	</xs:complexType>
 	<xs:simpleType name="nonEmptyString">
 		<xs:restriction base='xs:string'>

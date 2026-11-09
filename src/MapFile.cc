@@ -12,6 +12,9 @@
 #include "XmlTools.h"
 
 #include <libxml++/libxml++.h>
+#include <open62541/client_highlevel.h>
+#include <open62541/types.h>
+#include <open62541/util.h>
 
 #include <boost/algorithm/string.hpp>
 
@@ -23,15 +26,17 @@ namespace ChimeraTK {
     auto parser = createDomParser(filePath);
     _rootNode = getRootNode(parser, "opcua_map");
     readElements();
-    if(elements.empty()) {
+    if(elements.empty() && events.empty()) {
       UA_LOG_ERROR(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
           "No valid entries found in opcua map file %s.", filePath.c_str());
+      throw ChimeraTK::runtime_error("No elements found in the map file!");
     }
   }
 
   void OPCUAMapFileReader::readElements() {
     for(auto* const i : _rootNode->get_children()) {
-      std::string nsString, name, range, node;
+      std::string nsString, name, range, node, filterContent;
+      bool isChimeraTKEvent = false;
       const auto* reg = dynamic_cast<const xmlpp::Element*>(i);
       if(reg == nullptr) {
         continue;
@@ -53,12 +58,12 @@ namespace ChimeraTK {
         try {
           UA_UInt32 id = std::stoul(node);
           UA_UInt16 ns = std::stoul(nsString);
-          elements.emplace_back(MapElement(id, ns, range, name));
+          elements.emplace_back(id, ns, range, name);
         }
         catch(std::invalid_argument& e) {
           try {
             UA_UInt16 ns = std::stoul(nsString);
-            elements.emplace_back(MapElement(_serverRootNode + node, ns, range, name));
+            elements.emplace_back(_serverRootNode + node, ns, range, name);
           }
           catch(std::invalid_argument& innerError) {
             UA_LOG_ERROR(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
@@ -76,27 +81,155 @@ namespace ChimeraTK {
               reg->get_line(), _file.c_str());
         }
       }
+      if(reg->get_name() == "event") {
+        auto* ctkEventAttribute = reg->get_attribute("isChimeraTKEvent");
+        if(ctkEventAttribute) {
+          isChimeraTKEvent = (ctkEventAttribute->get_value() == "true");
+        }
+        else {
+          UA_LOG_ERROR(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
+              "Failed reading line %d from mapping file %s ( -> isChimeraTKEvent attribute is missing for event "
+              "entry).",
+              reg->get_line(), _file.c_str());
+          continue;
+        }
+        uint queueSize = 100;
+        auto* queueSizeAttribute = reg->get_attribute("queueSize");
+        if(queueSizeAttribute) {
+          try {
+            queueSize = std::stoul(queueSizeAttribute->get_value());
+          }
+          catch(std::invalid_argument& e) {
+            UA_LOG_ERROR(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
+                "Failed reading line %d from mapping file %s ( -> queueSize attribute is not a valid number for event "
+                "entry).",
+                reg->get_line(), _file.c_str());
+            continue;
+          }
+          catch(std::out_of_range& e) {
+            UA_LOG_ERROR(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
+                "Failed reading line %d from mapping file %s ( -> queueSize attribute is out of range for event "
+                "entry).",
+                reg->get_line(), _file.c_str());
+            continue;
+          }
+        }
+        const auto* targetNameElement = dynamic_cast<const xmlpp::Element*>(reg->get_first_child("targetName"));
+        if(targetNameElement) {
+          name = targetNameElement->get_child_text()->get_content();
+        }
+        else {
+          UA_LOG_ERROR(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
+              "Failed reading line %d from mapping file %s ( -> targetName element is missing for event entry).",
+              reg->get_line(), _file.c_str());
+          continue;
+        }
+        const auto* filterElement = dynamic_cast<const xmlpp::Element*>(reg->get_first_child("filter"));
+        std::string defaultSelect = "SELECT /Time, /EventType";
+        if(isChimeraTKEvent) {
+          defaultSelect = std::format(R"(SELECT /Time, /EventType, /Validity WHERE /SourceName == String "{}")", name);
+          filterContent = defaultSelect;
+        }
+        filterContent = defaultSelect;
+        if(filterElement) {
+          if(isChimeraTKEvent) {
+            filterContent += " AND ";
+          }
+          else {
+            filterContent += " WHERE ";
+          }
+          auto tmp = filterElement->get_child_text()->get_content();
+          try {
+            // is_any_of avoids the std::locale lookup of the default trim(), which throws std::bad_cast if the
+            // global locale has no ctype<char> facet.
+            boost::algorithm::trim_if(tmp, boost::algorithm::is_any_of(" \t\r\n"));
+            filterContent += tmp;
+          }
+          catch(std::exception& e) {
+            UA_LOG_ERROR(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
+                "Failed reading line %d from mapping file %s ( -> trimming filter element failed for event entry). "
+                "Error: %s "
+                "\n Filter element: %s. ",
+                reg->get_line(), _file.c_str(), e.what(), tmp.c_str());
+            continue;
+          }
+          catch(...) {
+            UA_LOG_ERROR(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
+                "Failed reading line %d from mapping file %s ( -> trimming filter element failed for event entry). "
+                "Filter element: %s.",
+                reg->get_line(), _file.c_str(), tmp.c_str());
+            continue;
+          }
+        }
+        const auto* sourceNode = dynamic_cast<const xmlpp::Element*>(reg->get_first_child("sourceNode"));
+        if(sourceNode) {
+          node = sourceNode->get_child_text()->get_content();
+          auto* nsAttribute = sourceNode->get_attribute("ns");
+          if(nsAttribute) {
+            nsString = nsAttribute->get_value();
+          }
+          else {
+            UA_LOG_ERROR(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
+                "Failed reading line %d from mapping file %s ( -> ns attribute is missing for sourceNode element).",
+                reg->get_line(), _file.c_str());
+            continue;
+          }
+        }
+        else {
+          UA_LOG_DEBUG(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
+              "No sourceNode found in event entry at line %d from mapping file %s. Using default sourceNode i=2253.",
+              reg->get_line(), _file.c_str());
+          node = "2253";
+          nsString = "0";
+        }
+        try {
+          UA_UInt32 id = std::stoul(node);
+          UA_UInt16 ns = std::stoul(nsString);
+          events.emplace_back(id, ns, name, isChimeraTKEvent, queueSize, filterContent);
+        }
+        catch(std::invalid_argument& e) {
+          try {
+            UA_UInt16 ns = std::stoul(nsString);
+            events.emplace_back(_serverRootNode + node, ns, name, isChimeraTKEvent, queueSize, filterContent);
+          }
+          catch(std::invalid_argument& innerError) {
+            UA_LOG_ERROR(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
+                "Failed reading line %d from opcua map file %s. Error: %s", reg->get_line(), _file.c_str(),
+                innerError.what());
+          }
+          catch(std::out_of_range& e) {
+            UA_LOG_ERROR(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
+                "Failed reading the line %d from mapping file %s (Namespace id is out of range!).", reg->get_line(),
+                _file.c_str());
+          }
+        }
+        catch(std::out_of_range& e) {
+          UA_LOG_ERROR(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
+              "Failed reading line %d from mapping file %s (Namespace id or Node id is out of range!).",
+              reg->get_line(), _file.c_str());
+        }
+      }
     }
   }
 
-  MapElement::MapElement(const UA_UInt32& id, const UA_UInt16& ns, const std::string& range, const std::string& name)
+  MapPV::MapPV(const UA_UInt32& id, const UA_UInt16& ns, const std::string& range, const std::string& name)
   : _iNode(id), _namespace(ns), _node(UA_NODEID_NUMERIC(ns, id)), _range(range), _name(name) {}
-  MapElement::MapElement(const std::string& id, const UA_UInt16& ns, const std::string& range, const std::string& name)
+  MapPV::MapPV(const std::string& id, const UA_UInt16& ns, const std::string& range, const std::string& name)
   : _strNode(id), _namespace(ns), _range(range), _name(name) {
     _node = UA_NODEID_STRING_ALLOC(ns, _strNode.c_str());
   }
 
-  MapElement::~MapElement() {
+  MapPV::~MapPV() {
     UA_NodeId_clear(&_node);
   }
 
-  MapElement::MapElement(const MapElement& other)
+  MapPV::MapPV(const MapPV& other)
   : _namespace(other._namespace), _strNode(other._strNode), _iNode(other._iNode), _range(other._range),
     _name(other._name) {
     UA_NodeId_copy(&other._node, &_node);
   }
 
-  MapElement& MapElement::operator=(const MapElement& other) {
+  MapPV& MapPV::operator=(const MapPV& other) {
     if(this != &other) {
       UA_NodeId_clear(&_node);
       _namespace = other._namespace;
@@ -109,13 +242,13 @@ namespace ChimeraTK {
     return *this;
   }
 
-  MapElement::MapElement(MapElement&& other) noexcept
+  MapPV::MapPV(MapPV&& other) noexcept
   : _namespace(other._namespace), _strNode(std::move(other._strNode)), _iNode(other._iNode), _node(other._node),
     _range(std::move(other._range)), _name(std::move(other._name)) {
     UA_NodeId_init(&other._node); // Reset source so it won't free our data
   }
 
-  MapElement& MapElement::operator=(MapElement&& other) noexcept {
+  MapPV& MapPV::operator=(MapPV&& other) noexcept {
     if(this != &other) {
       UA_NodeId_clear(&_node);
       _namespace = other._namespace;
@@ -125,6 +258,83 @@ namespace ChimeraTK {
       _range = std::move(other._range);
       _name = std::move(other._name);
       UA_NodeId_init(&other._node); // Reset source
+    }
+    return *this;
+  }
+
+  MapEvent::MapEvent(const UA_UInt32& sourceID, const UA_UInt16& ns, const std::string& targetName,
+      const bool& isChimeraTKEvent, const uint32_t& queueSize, const std::string& eventFilterStr,
+      const std::vector<std::string>& fields)
+  : _sourceNodeInt(sourceID), _sourceNode(UA_NODEID_NUMERIC(ns, sourceID)), _namespace(ns), _targetName(targetName),
+    _fields(fields), isChimeraTKEvent(isChimeraTKEvent), _queueSize(queueSize) {
+    UA_EventFilter_init(&_eventFilter);
+    UA_StatusCode rc =
+        UA_EventFilter_parse(&_eventFilter, UA_STRING(const_cast<char*>(eventFilterStr.c_str())), nullptr);
+    if(rc != UA_STATUSCODE_GOOD) {
+      throw std::invalid_argument(std::string("Parse filter query failed: ") + UA_StatusCode_name(rc));
+    }
+  };
+
+  MapEvent::MapEvent(const std::string& sourceID, const UA_UInt16& ns, const std::string& targetName,
+      const bool& isChimeraTKEvent, const uint32_t& queueSize, const std::string& eventFilterStr,
+      const std::vector<std::string>& fields)
+  : _sourceNodeStr(sourceID), _namespace(ns), _targetName(targetName), _fields(fields),
+    isChimeraTKEvent(isChimeraTKEvent), _queueSize(queueSize) {
+    UA_EventFilter_init(&_eventFilter);
+    _sourceNode = UA_NODEID_STRING_ALLOC(ns, sourceID.c_str());
+    UA_StatusCode rc =
+        UA_EventFilter_parse(&_eventFilter, UA_STRING(const_cast<char*>(eventFilterStr.c_str())), nullptr);
+    if(rc != UA_STATUSCODE_GOOD) {
+      throw std::invalid_argument(std::string("Parse filter query failed: ") + UA_StatusCode_name(rc));
+    }
+  };
+
+  MapEvent::~MapEvent() {
+    UA_NodeId_clear(&_sourceNode);
+    UA_EventFilter_clear(&_eventFilter);
+  }
+
+  MapEvent::MapEvent(const MapEvent& other)
+  : _namespace(other._namespace), _sourceNodeStr(other._sourceNodeStr), _sourceNodeInt(other._sourceNodeInt),
+    _fields(other._fields), _targetName(other._targetName), isChimeraTKEvent(other.isChimeraTKEvent),
+    _queueSize(other._queueSize) {
+    UA_NodeId_copy(&other._sourceNode, &_sourceNode);
+    UA_EventFilter_copy(&other._eventFilter, &_eventFilter);
+  }
+  MapEvent& MapEvent::operator=(const MapEvent& other) {
+    if(this != &other) {
+      UA_NodeId_clear(&_sourceNode);
+      _namespace = other._namespace;
+      _sourceNodeStr = other._sourceNodeStr;
+      _sourceNodeInt = other._sourceNodeInt;
+      _fields = other._fields;
+      _targetName = other._targetName;
+      isChimeraTKEvent = other.isChimeraTKEvent;
+      _queueSize = other._queueSize;
+      UA_NodeId_copy(&other._sourceNode, &_sourceNode);
+      UA_EventFilter_copy(&other._eventFilter, &_eventFilter);
+    }
+    return *this;
+  }
+  MapEvent::MapEvent(MapEvent&& other) noexcept
+  : _namespace(other._namespace), _sourceNodeStr(std::move(other._sourceNodeStr)), _sourceNodeInt(other._sourceNodeInt),
+    _sourceNode(other._sourceNode), _fields(std::move(other._fields)), isChimeraTKEvent(other.isChimeraTKEvent),
+    _queueSize(other._queueSize) {
+    UA_NodeId_init(&other._sourceNode);       // Reset source so it won't free our data
+    UA_EventFilter_init(&other._eventFilter); // Reset source so it won't free our data
+  }
+  MapEvent& MapEvent::operator=(MapEvent&& other) noexcept {
+    if(this != &other) {
+      UA_NodeId_clear(&_sourceNode);
+      UA_EventFilter_clear(&_eventFilter);
+      _namespace = other._namespace;
+      _sourceNodeStr = std::move(other._sourceNodeStr);
+      _sourceNodeInt = other._sourceNodeInt;
+      _sourceNode = other._sourceNode;
+      _fields = std::move(other._fields);
+      _targetName = std::move(other._targetName);
+      isChimeraTKEvent = other.isChimeraTKEvent;
+      _queueSize = other._queueSize;
     }
     return *this;
   }
