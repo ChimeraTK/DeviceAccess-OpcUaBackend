@@ -7,6 +7,7 @@
  *      Author: Klaus Zenker (HZDR)
  */
 
+#include <ChimeraTK/AccessMode.h>
 #define BOOST_TEST_DYN_LINK
 #define BOOST_TEST_MODULE ServerTest
 
