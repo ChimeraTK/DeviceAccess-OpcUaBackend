@@ -228,9 +228,6 @@ namespace ChimeraTK {
   void OpcUABackend::getNodesFromMapfile() {
     try {
       OPCUAMapFileReader reader(_mapfile, _rootNode);
-      if(reader.elements.empty()) {
-        throw ChimeraTK::runtime_error("No elements found in the map file!");
-      }
       for(const auto& element : reader.elements) {
         if(element._name.empty()) {
           addCatalogueEntry(element._node, nullptr, element._range);
@@ -238,6 +235,10 @@ namespace ChimeraTK {
         else {
           addCatalogueEntry(element._node, std::make_shared<std::string>(element._name), element._range);
         }
+      }
+      for(const auto& event : reader.events) {
+        addCatalogueEntryEvent(
+            std::make_shared<std::string>(event._targetName), event._sourceNode, event._eventFilter, event._queueSize);
       }
       UA_LOG_INFO(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
           "Set up OPC UA device from map file %s using XML reader.", _mapfile.c_str());
@@ -346,6 +347,11 @@ namespace ChimeraTK {
       Cache::saveCatalogue(_catalogue_mutable, cacheFile);
     }
     _catalogue_filled = true;
+  }
+
+  void OpcUABackend::addCatalogueEntryEvent(const std::shared_ptr<std::string>& nodeName, const UA_NodeId& sourceNode,
+      const UA_EventFilter& filter, const uint32_t& queueSize) {
+    _catalogue_mutable.addPropertyVoid(_connection->serverAddress, *(nodeName.get()), sourceNode, filter, queueSize);
   }
 
   void OpcUABackend::addCatalogueEntry(
@@ -669,6 +675,10 @@ namespace ChimeraTK {
         break;
       case 12:
         return boost::make_shared<OpcUABackendRegisterAccessor<UA_String, UserType>>(
+            path, shared_from_this(), registerPathName, info, flags, numberOfWords, wordOffsetInRegister);
+        break;
+      case 2041:
+        return boost::make_shared<OpcUABackendRegisterAccessor<UA_UInt32, UserType>>(
             path, shared_from_this(), registerPathName, info, flags, numberOfWords, wordOffsetInRegister);
         break;
       default:

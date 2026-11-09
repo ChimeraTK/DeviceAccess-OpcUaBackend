@@ -17,7 +17,7 @@
 #include <string>
 
 namespace ChimeraTK {
-  struct MapElement {
+  struct MapPV {
     UA_UInt16 _namespace;     ///< Namespace
     std::string _strNode{""}; ///< String node ID
     UA_UInt32 _iNode{0};
@@ -31,7 +31,7 @@ namespace ChimeraTK {
      * @param range Range string, e.g. 3:8.
      * @param name Name that is used in the device. If empty it is constructed from the nodeID
      */
-    MapElement(const UA_UInt32& id, const UA_UInt16& ns, const std::string& range, const std::string& name);
+    MapPV(const UA_UInt32& id, const UA_UInt16& ns, const std::string& range, const std::string& name);
     /**
      * Construct MapElement for string node ID.
      * @param id Node ID.
@@ -39,17 +39,73 @@ namespace ChimeraTK {
      * @param range Range string, e.g. 3:8.
      * @param name Name that is used in the device. If empty it is constructed from the nodeID
      */
-    MapElement(const std::string& id, const UA_UInt16& ns, const std::string& range, const std::string& name);
-    ~MapElement();
+    MapPV(const std::string& id, const UA_UInt16& ns, const std::string& range, const std::string& name);
+    ~MapPV();
 
     // Copy constructor - deep copy the NodeId
-    MapElement(const MapElement& other);
+    MapPV(const MapPV& other);
     // Copy assignment
-    MapElement& operator=(const MapElement& other);
+    MapPV& operator=(const MapPV& other);
     // Move constructor - transfer ownership
-    MapElement(MapElement&& other) noexcept;
+    MapPV(MapPV&& other) noexcept;
     // Move assignment
-    MapElement& operator=(MapElement&& other) noexcept;
+    MapPV& operator=(MapPV&& other) noexcept;
+  };
+
+  struct MapEvent {
+    //@ToDo: Fields are not used because they are fixed in the backend to the fields needed.
+    std::vector<std::string> _fields;
+    UA_UInt16 _namespace;           ///< Namespace
+    std::string _sourceNodeStr{""}; ///< Source node ID as string (if applicable)
+    UA_UInt32 _sourceNodeInt{0};    ///< Source node ID as integer (if applicable)
+    UA_NodeId _sourceNode{};        ///< The node emitting the event
+    std::string _targetName{""};    ///< The name that is used in the device.
+    bool isChimeraTKEvent{false};   ///< True if the event is a ChimeraTK event, false otherwise
+    UA_EventFilter _eventFilter{};  ///< The event filter for the event
+    uint32_t _queueSize{0};         ///< The queue size for the event subscription.
+
+    /**
+     * Construct MapElement for int node ID.
+     * @param id Node ID of the node emitting the event.
+     * @param ns Namespace of the node emitting the event.
+     * @param targetName Name that is used in the device.
+     * @param queueSize The queue size for the event subscription.
+     * @param eventFilterStr The event filter for the event, e.g. "/SourceName == String
+     * "/testVoid/output" AND /Severity >= UInt16 90". This is a string representation of the filter expression.
+     * @param fields List of fields to be read when the event is triggered.
+     * @param isChimeraTKEvent True if the event is a ChimeraTK event, false otherwise.
+     * \throws std::invalid_argument if the event filter cannot be parsed.
+     */
+    MapEvent(const UA_UInt32& sourceID, const UA_UInt16& ns, const std::string& targetName,
+        const bool& isChimeraTKEvent, const uint32_t& queueSize, const std::string& eventFilterStr,
+        const std::vector<std::string>& fields = {});
+
+    /**
+     * Construct MapElement for string node ID.
+     * @param id Node ID of the node emitting the event.
+     * @param ns Namespace of the node emitting the event.
+     * @param targetName Name that is used in the device.
+     * @param queueSize The queue size for the event subscription.
+     * @param eventFilterStr The event filter for the event, e.g. "/SourceName == String
+     * "/testVoid/output" AND /Severity >= UInt16 90". This is a string representation of the filter expression.
+     * @param fields List of fields to be read when the event is triggered.
+     * @param isChimeraTKEvent True if the event is a ChimeraTK event, false otherwise.
+     * \throws std::invalid_argument if the event filter cannot be parsed.
+
+     */
+    MapEvent(const std::string& sourceID, const UA_UInt16& ns, const std::string& targetName,
+        const bool& isChimeraTKEvent, const uint32_t& queueSize, const std::string& eventFilter,
+        const std::vector<std::string>& fields = {});
+    ~MapEvent();
+
+    // Copy constructor - deep copy the NodeId
+    MapEvent(const MapEvent& other);
+    // Copy assignment
+    MapEvent& operator=(const MapEvent& other);
+    // Move constructor - transfer ownership
+    MapEvent(MapEvent&& other) noexcept;
+    // Move assignment
+    MapEvent& operator=(MapEvent&& other) noexcept;
   };
 
   struct OPCUAMapFileReader {
@@ -59,7 +115,8 @@ namespace ChimeraTK {
      * @param rootNode Root node name to be prepended to all nodes. Might left empty.
      */
     explicit OPCUAMapFileReader(const std::string& filePath, const std::string& rootNode = "");
-    std::deque<MapElement> elements; ///< Contains all elements listed in the map file.
+    std::deque<MapPV> elements;  ///< Contains all elements listed in the map file.
+    std::deque<MapEvent> events; ///< Contains all events listed in the map file.
    private:
     /** @brief Parse the map file and fill the element list.
      */

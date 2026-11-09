@@ -294,7 +294,8 @@ namespace ChimeraTK {
       if(!backend->_subscriptionManager) {
         backend->activateSubscriptionSupport();
       }
-      backend->_subscriptionManager->subscribe(info->nodeBrowseName, info->id, this);
+      backend->_subscriptionManager->subscribe(info->nodeBrowseName, info->id, this, info->queueSize, info->eventFilter,
+          info->dataDescriptor.fundamentalType() == DataDescriptor::FundamentalType::nodata);
       if(backend->_subscriptionManager->isAsyncReadActive()) {
         if(backend->_subscriptionManager->opcuaThread == nullptr) {
           backend->_subscriptionManager->start();
@@ -314,6 +315,9 @@ namespace ChimeraTK {
   template<typename UAType, typename CTKType>
   void OpcUABackendRegisterAccessor<UAType, CTKType>::doReadTransferSynchronously() {
     backend->checkActiveException();
+    if(info->dataDescriptor.fundamentalType() == DataDescriptor::FundamentalType::nodata) {
+      return; // no data to read for events
+    }
     std::lock_guard<std::mutex> lock(backend->_connection->client_lock);
     std::shared_ptr<ManagedVariant> val(new ManagedVariant());
     UA_StatusCode retval = UA_Client_readValueAttribute(backend->_connection->client.get(), info->id, val->var);
@@ -335,13 +339,25 @@ namespace ChimeraTK {
       this->setDataValidity(DataValidity::faulty);
     }
     else {
-      UAType* tmp = (UAType*)(data.getValue());
-      for(size_t i = 0; i < numberOfWords; i++) {
-        UAType value = tmp[offsetWords + i];
-        // Fill the NDRegisterAccessor buffer
-        this->accessData(i) = toCTK.convert(value);
+      if(info->dataDescriptor.fundamentalType() != DataDescriptor::FundamentalType::nodata) {
+        UAType* tmp = (UAType*)(data.getValue());
+        for(size_t i = 0; i < numberOfWords; i++) {
+          UAType value = tmp[offsetWords + i];
+          // Fill the NDRegisterAccessor buffer
+          this->accessData(i) = toCTK.convert(value);
+        }
+        this->setDataValidity(DataValidity::ok);
       }
-      this->setDataValidity(DataValidity::ok);
+      else {
+        // in case of an event the validity is encoded in the data value
+        UA_UInt32* tmp = (UA_UInt32*)(data.getValue());
+        if((*tmp) == 1) {
+          this->setDataValidity(DataValidity::ok);
+        }
+        else {
+          this->setDataValidity(DataValidity::faulty);
+        }
+      }
     }
     currentVersion = VersionMapper::getInstance().getVersion(data.getSourceTime());
     TransferElement::_versionNumber = currentVersion;

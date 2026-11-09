@@ -97,15 +97,55 @@ The legacy example in the xml style looks as follows:
 
     <?xml version="1.0"?>
     <ctk:opcua_map xmlns:ctk="https://github.com/ChimeraTK/DeviceAccess-OpcUaBackend">
+      <!-- String name ID example to subscribe the node ns=1;s=/dir/var1. The name in the Device will result in "/dir/var1">
       <pv ns="1" >/dir/var1</pv>
+      <!-- Integer node ID example to subscribe the node ns=1;i=123. The name in the Device will result in "123">
       <pv ns="1">123</pv>
-      <pv ns="1" name="myname1">/dir/var1</pv>
-      <pv ns="1" name="myname1">123</pv>
+      <!-- String node ID example to subscribe the node ns=1;s=/dir/var1. The name in the Device will result in "var1">
+      <pv ns="1" name="var1">/dir/var1</pv>
+      <!-- Integer node id example to subscribe the node ns=1;i=123. The name in the Device will result in "var2-->
+      <pv ns="1" name="var2">123</pv>
+      <!-- Select the second element of the subscribed array -->
       <pv range="2" ns="1" name="Test/singleElement">array</pv>
+      <!-- Select elements 2-5 of the subscribed array -->
       <pv range="2:5" ns="1" name="Test/arraySubset">array</pv>
+      <event isChimeraTKEvent="false" queueSize="100">
+        <!-- Optional source node (default: i:2253) -->
+        <sourceNode ns="0">2253</sourceName>
+        <targetName>Dummy/events/arbitraryEventWithData</targetName>
+        <!-- Optional filter WHERE clause. Resulting filter: SELECT /Time, /DataFieldInt32, /DataFieldDouble WHERE /SourceName == String "Test/event" -->
+        <filter>/SourceName == String "Test/event"</filter>
+        <data>
+          <!-- Optional read data fields from the event. Datafields are automatically selected (see above SELECT /DataFieldInt32 and /DataFieldDouble) -->
+          <field targetName="Dummy/events/DataFieldInt32" type="6">DataFieldInt32</field>
+          <field targetName="Dummy/events/DataFieldDouble" type="11">DataFieldDouble</field>
+        </data>
+      </event>
+      <!-- If subscribing to events emitted by a server based on the ChimeraTK-ControlSystemAdapter-OPCUAAdapter no filter is required.
+      Events are filtered automatically based on the source name that is required to match the target name. 
+      Internally the filter `SELECT /Time, Validity WHERE /SourceName == String "targetName"` is used. 
+      The validity is forwarded from the event to the device register. -->
+      <event isChimeraTKEvent="true" queueSize="100">
+        <!-- Target name has to match the event source name of the event. 
+            In order to rename consider using the logical name mapping backend. -->
+        <targetName>Dummy/events/ctkEvent</targetName>
+      </event>      
     </ctk:opcua_map>
 
-The last two mappings for `array` include a range. **This feature is only possible using xml based map file.**
+The last two pv mappings for `array` include a range.
+**This feature and the event mappings are only available using the xml based map file.**
+
+### Events
+
+In order to subscribe to events a map file needs to be used, because concrete events and the according event data can not be browsed. E.g. the source name of an event is only known once it is received. By browsing it is only possible to know that a field `SourceName` will be available. For simplicity, it is possible to subscribe to ChimeraTK events (see second example in the mapfile above). In that case only the target name needs to be specified. It needs to match the source name of the event emitted by the server and the corresponding register name in the backend is equal to the source name. If creating non void type register accessors from such a register the value corresponds to the validity data that is part of events send by ChimeraTK servers that use the OPC UA control system adapter. The `queueSize` (default: 100) parameter defines the event queue size on the server side. If there is a  queue overflow on the server side events are lost and an according event is fired, which results in a warning message on the backend side. 
+
+When subscribing to arbitrary events more information is needed:
+- sourceNode: The node where the events are received (default: i=2253)
+- targetName: The name of the register created in the register catalog.
+- filter: Optional filter `WHERE` clause used to select specific events, e.g. based on the source name. It is not necessary to include `SourceName` in the `SELECT` part of the filter just to filter events based on the `SourceName`. The `SELECT` part defines, which information is send to the backend (OPC UA client) and can be evaluated, such as data fields (see below)
+- data: Events can carry data. If data fields are specified corresponding registers are added to the register catalog (with an according register name specified by `targetName`) in addition to the event itself. For each data register the data type needs to be specified. Here only base data types, as in case of the process variables, are supported. Each data field is automatically added to the `SELECT` part of the filter.
+
+
 ### Legacy version
 This options is useful when connecting to servers with many process variables. No browsing is done in that case and therefor no load is put on the target server.
 The map file syntax is as following:
@@ -115,9 +155,9 @@ The map file syntax is as following:
     #Numeric node id     Namespace id
     123                  1
     #New Name   Sting node id      Namespace id
-    myname1     /dir/var1          1
+    var1        /dir/var1          1
     #New name   Numeric node id    Namespace id
-    myname2     123                1 
+    var2        123                1 
 
 In case a numeric id is used and no new name is given it will appear with the register path: /numeric/id.
 

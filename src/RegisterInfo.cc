@@ -74,4 +74,13 @@ namespace ChimeraTK {
     }
     addRegister(entry);
   }
+
+  void OpcUaBackendRegisterCatalogue::addPropertyVoid(const std::string& serverAddress, const std::string& browseName,
+      const UA_NodeId& sourceNode, const UA_EventFilter& eventFilter, const uint32_t& queueSize) {
+    OpcUABackendRegisterInfo entry{serverAddress, browseName, sourceNode, eventFilter, queueSize};
+    entry.dataDescriptor = DataDescriptor(DataDescriptor::FundamentalType::nodata, false, false, 0, 0, DataType::Void);
+    entry.dataType = 2041; // BaseEventType
+    entry.accessModes.add(AccessMode::wait_for_new_data);
+    addRegister(entry);
+  }
 } // namespace ChimeraTK

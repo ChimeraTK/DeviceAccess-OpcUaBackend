@@ -21,6 +21,7 @@
 
 #include <chrono>
 #include <memory>
+#include <string>
 
 namespace ChimeraTK {
 
@@ -114,6 +115,25 @@ namespace ChimeraTK {
       std::lock_guard<std::mutex> lock(mutex);
       for(auto& item : _items) {
         item.active = true;
+        if(item.isEvent) {
+          if(item.active) {
+            UA_DataValue value;
+            UA_DataValue_init(&value);
+            UA_UInt32 validity = 1;
+            UA_Variant_setScalar(&value.value, &validity, &UA_TYPES[UA_TYPES_UINT32]);
+            value.hasValue = true;
+            value.sourceTimestamp = UA_DateTime_now();
+            value.hasSourceTimestamp = true;
+            value.serverTimestamp = UA_DateTime_now();
+            value.hasServerTimestamp = true;
+            value.hasStatus = true;
+            value.status = UA_STATUSCODE_GOOD;
+            for(auto& accessor : item.accessors) {
+              ManagedDataValue data(&value);
+              accessor->notifications.push_overwrite(std::move(data));
+            }
+          }
+        }
       }
     }
   }
@@ -162,6 +182,82 @@ namespace ChimeraTK {
     deactivate();
   }
 
+  void OPCUASubscriptionManager::eventHandler(
+      UA_Client*, UA_UInt32 subId, void*, UA_UInt32 monId, void* monContext, const UA_KeyValueMap eventFields) {
+    // UA_DateTime* sourceTime;
+    UA_DateTime sourceTime = UA_DateTime_now();
+    UA_UInt32 validity = 1;
+    auto* base = reinterpret_cast<OPCUASubscriptionManager*>(monContext);
+
+    for(size_t i = 0; i < eventFields.mapSize; ++i) {
+      const UA_KeyValuePair& kv = eventFields.map[i];
+      std::string key = std::string(reinterpret_cast<const char*>(kv.key.name.data), kv.key.name.length);
+      if(key == "/Time") {
+        sourceTime = *static_cast<UA_DateTime*>(kv.value.data);
+        UA_String printed = UA_STRING_NULL;
+        UA_print(&kv.value, &UA_TYPES[UA_TYPES_VARIANT], &printed);
+        UA_LOG_DEBUG(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND, "Event time: %s",
+            std::string(reinterpret_cast<const char*>(printed.data), printed.length).c_str());
+        UA_String_clear(&printed);
+      }
+      else if(key == "/EventType") {
+        if(UA_Variant_hasScalarType(&kv.value, &UA_TYPES[UA_TYPES_NODEID])) {
+          const UA_NodeId overflowType = UA_NS0ID(EVENTQUEUEOVERFLOWEVENTTYPE);
+          auto isOverflow = UA_NodeId_equal(static_cast<const UA_NodeId*>(kv.value.data), &overflowType);
+          if(isOverflow) {
+            UA_LOG_WARNING(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
+                "Overflow event received. Consider increasing the queue size or reducing the publishing interval.");
+            return;
+          }
+        }
+      }
+      else if(key == "/Validity") {
+        if(kv.value.data == nullptr) {
+          UA_LOG_WARNING(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
+              "Event validity is null. This should not happen. Setting validity to 0.");
+          validity = 0;
+        }
+        else {
+          validity = *static_cast<UA_UInt32*>(kv.value.data);
+          UA_LOG_DEBUG(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND, "Event validity: %d", validity);
+        }
+      }
+    }
+    UA_DateTimeStruct dts = UA_DateTime_toStruct(sourceTime + UA_DateTime_localTimeUtcOffset());
+    UA_LOG_DEBUG(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
+        "Subscription handler called. Source time stamp: %02u-%02u-%04u %02u:%02u:%02u.%03u", dts.day, dts.month,
+        dts.year, dts.hour, dts.min, dts.sec, dts.milliSec);
+    try {
+      if(base->subscriptionMap.at(monId)->active) {
+        // only lock the mutex if active. This is used when unsubscribing to avoid dead locks
+        std::lock_guard<std::mutex> lock(base->mutex);
+        base->subscriptionMap[monId]->hasException = false;
+        UA_LOG_DEBUG(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND, "Pushing data to queue for %zu accessors.",
+            base->subscriptionMap[monId]->accessors.size());
+        UA_DataValue value;
+        UA_DataValue_init(&value);
+        UA_Variant_setScalar(&value.value, &validity, &UA_TYPES[UA_TYPES_UINT32]);
+        value.hasValue = true;
+        value.sourceTimestamp = sourceTime;
+        value.hasSourceTimestamp = true;
+        value.serverTimestamp = UA_DateTime_now();
+        value.hasServerTimestamp = true;
+        value.hasStatus = true;
+        value.status = UA_STATUSCODE_GOOD;
+        for(auto& accessor : base->subscriptionMap[monId]->accessors) {
+          ManagedDataValue data(&value);
+          accessor->notifications.push_overwrite(std::move(data));
+        }
+      }
+    }
+    catch(std::out_of_range& e) {
+      // When calling unsubscribe the item is removed before it is unsubscribed from the client, which might trigger
+      // the response handler.
+      UA_LOG_ERROR(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
+          "Response handler for monitored item with id %d called but item is already removed.", subId);
+    }
+  }
+
   void OPCUASubscriptionManager::responseHandler(UA_Client* /*client*/, UA_UInt32 subId, void* /*subContext*/,
       UA_UInt32 monId, void* monContext, UA_DataValue* value) {
     UA_DateTime sourceTime = value->sourceTimestamp;
@@ -185,8 +281,8 @@ namespace ChimeraTK {
       }
     }
     catch(std::out_of_range& e) {
-      // When calling unsubscribe the item is removed before it is unsubscribed from the client, which might trigger the
-      // response handler.
+      // When calling unsubscribe the item is removed before it is unsubscribed from the client, which might trigger
+      // the response handler.
       UA_LOG_ERROR(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
           "Response handler for monitored item with id %d called but item is already removed.", subId);
     }
@@ -214,8 +310,8 @@ namespace ChimeraTK {
         UA_LOG_WARNING(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
             "Publishing interval was changed from %fms to %fms", _connection->publishingInterval,
             response.revisedPublishingInterval);
-        // replace publishing interval with revised publishing interval as it will be used to set the sampling interval
-        // of monitored items
+        // replace publishing interval with revised publishing interval as it will be used to set the sampling
+        // interval of monitored items
         _connection->publishingInterval = response.revisedPublishingInterval;
       }
       _subscriptionActive = true;
@@ -235,6 +331,14 @@ namespace ChimeraTK {
         // create monitored item
         // pass object as context to the callback function. This allows to use individual subscriptionMaps for each manager!
         UA_MonitoredItemCreateRequest monRequest = UA_MonitoredItemCreateRequest_default(item.node);
+        if(item.isEvent) {
+          monRequest.requestedParameters.filter.encoding = UA_EXTENSIONOBJECT_DECODED_NODELETE;
+          monRequest.itemToMonitor.attributeId = UA_ATTRIBUTEID_EVENTNOTIFIER;
+          monRequest.monitoringMode = UA_MONITORINGMODE_REPORTING;
+          monRequest.requestedParameters.filter.content.decoded.type = &UA_TYPES[UA_TYPES_EVENTFILTER];
+          monRequest.requestedParameters.filter.content.decoded.data = &item.eventFilter;
+          monRequest.requestedParameters.queueSize = item.queueSize;
+        }
         // sampling interval equal to the publishing interval set for the subscription
         if(!item.accessors.at(0)->info->indexRange.empty()) {
           UA_LOG_INFO(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
@@ -249,8 +353,31 @@ namespace ChimeraTK {
         mutex.unlock();
         {
           std::lock_guard<std::mutex> lock(_connection->client_lock);
-          monResponse = UA_Client_MonitoredItems_createDataChange(_connection->client.get(), _subscriptionID,
-              UA_TIMESTAMPSTORETURN_BOTH, monRequest, this, &OPCUASubscriptionManager::responseHandler, NULL);
+          if(item.isEvent) {
+            monResponse = UA_Client_MonitoredItems_createEvent(_connection->client.get(), _subscriptionID,
+                UA_TIMESTAMPSTORETURN_BOTH, monRequest, this, &OPCUASubscriptionManager::eventHandler, NULL);
+            if(item.active) {
+              UA_DataValue value;
+              UA_DataValue_init(&value);
+              UA_UInt32 validity = 1;
+              UA_Variant_setScalar(&value.value, &validity, &UA_TYPES[UA_TYPES_UINT32]);
+              value.hasValue = true;
+              value.sourceTimestamp = UA_DateTime_now();
+              value.hasSourceTimestamp = true;
+              value.serverTimestamp = UA_DateTime_now();
+              value.hasServerTimestamp = true;
+              value.hasStatus = true;
+              value.status = UA_STATUSCODE_GOOD;
+              for(auto& accessor : item.accessors) {
+                ManagedDataValue data(&value);
+                accessor->notifications.push_overwrite(std::move(data));
+              }
+            }
+          }
+          else {
+            monResponse = UA_Client_MonitoredItems_createDataChange(_connection->client.get(), _subscriptionID,
+                UA_TIMESTAMPSTORETURN_BOTH, monRequest, this, &OPCUASubscriptionManager::responseHandler, NULL);
+          }
         }
         mutex.lock();
         /* Check server response to adding the item to be monitored. */
@@ -282,8 +409,9 @@ namespace ChimeraTK {
     addMonitoredItems();
   }
 
-  void OPCUASubscriptionManager::subscribe(
-      const std::string& browseName, const UA_NodeId& node, OpcUABackendRegisterAccessorBase* accessor) {
+  void OPCUASubscriptionManager::subscribe(const std::string& browseName, const UA_NodeId& node,
+      OpcUABackendRegisterAccessorBase* accessor, const uint32_t& queueSize, const UA_EventFilter& eventFilter,
+      bool isEvent) {
     //\ToDo: Check if already monitored based on node using the NodeStore?!
     std::deque<MonitorItem>::iterator it;
     mutex.lock();
@@ -291,7 +419,7 @@ namespace ChimeraTK {
 
     if(it == _items.end()) {
       /* Request monitoring for the node of interest. */
-      MonitorItem item(browseName, node, accessor);
+      MonitorItem item(browseName, node, accessor, queueSize, eventFilter, isEvent);
       _items.push_back(item);
 
       mutex.unlock();
@@ -364,7 +492,8 @@ namespace ChimeraTK {
       std::lock_guard<std::mutex> item_lock(mutex);
       // client pointer might be reset already when closing the device - in this case nothing to do here
       auto it = std::find(_items.begin(), _items.end(), browseName);
-      // in case the asyncread was activated but no variables were subscribed - unsubscribe is called by RegisterAccessor destructor
+      // in case the asyncread was activated but no variables were subscribed - unsubscribe is called by
+      // RegisterAccessor destructor
       if(it == _items.end()) {
         return;
       }

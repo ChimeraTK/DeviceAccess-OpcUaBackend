@@ -30,15 +30,19 @@ namespace ChimeraTK {
   struct MonitorItem {
     UA_NodeId node;                                           ///< Node id of the process variable to be monitored
     std::vector<OpcUABackendRegisterAccessorBase*> accessors; ///< Pointer to the accessors using this item
-    UA_UInt32 id{0};          ///< ID of the monitored item that belongs to the subscription
-    bool active{false};       ///< If active the data is updated by the callback function
-    bool isMonitored{false};  ///< If true it is already added to the subscription as monitored item
-    bool hasException{false}; ///< True if exception is thrown by a certain item and used to avoid sending exception
-                              ///< twice in deactivateAllAndPushException
-    std::string browseName;   ///< browseName - used to compare monitored items -> \ToDo: use NodeStore?!
+    UA_UInt32 id{0};            ///< ID of the monitored item that belongs to the subscription
+    bool active{false};         ///< If active the data is updated by the callback function
+    bool isMonitored{false};    ///< If true it is already added to the subscription as monitored item
+    bool hasException{false};   ///< True if exception is thrown by a certain item and used to avoid sending exception
+                                ///< twice in deactivateAllAndPushException
+    std::string browseName;     ///< browseName - used to compare monitored items -> \ToDo: use NodeStore?!
+    bool isEvent{false};        ///< True if this is an event monitored item
+    UA_EventFilter eventFilter; ///< Event filter for events
+    uint32_t queueSize{1};      ///< Queue size for the monitored item
 
-    MonitorItem(const std::string& browseName, const UA_NodeId& node, OpcUABackendRegisterAccessorBase* accessor)
-    : node(node), browseName(browseName) {
+    MonitorItem(const std::string& browseName, const UA_NodeId& node, OpcUABackendRegisterAccessorBase* accessor,
+        const uint32_t& queueSize = 1, const UA_EventFilter& filter = UA_EventFilter{}, bool isEvent = false)
+    : node(node), browseName(browseName), eventFilter(filter), isEvent(isEvent), queueSize(queueSize) {
       accessors.push_back(accessor);
     };
     friend bool operator==(const MonitorItem& lhs, const MonitorItem& rhs) { return lhs.browseName == rhs.browseName; }
@@ -97,10 +101,17 @@ namespace ChimeraTK {
      * In case the subscription is already created (device was opened) monitored items are added to the subscription.
      * In case asyncRead was already activated in the Device also activate is called and pushing to the TransferElement
      * future queue is enabled.
+     * \param browseName The browse name of the node to be monitored.
+     * \param node The node ID of the node to be monitored. The source node in case of events.
+     * \param accessor The accessor to be used for the monitored item.
+     * \param queueSize The queue size for the monitored item.
+     * \param eventFilter The event filter to be used for the monitored item.
+     * \param isEvent True if this is an event monitored item.
      *
      *  \remark Holds item lock.
      */
-    void subscribe(const std::string& browseName, const UA_NodeId& node, OpcUABackendRegisterAccessorBase* accessor);
+    void subscribe(const std::string& browseName, const UA_NodeId& node, OpcUABackendRegisterAccessorBase* accessor,
+        const uint32_t& queueSize, const UA_EventFilter& eventFilter, bool isEvent = false);
 
     void unsubscribe(const std::string& browseName, OpcUABackendRegisterAccessorBase* accessor);
 
@@ -119,6 +130,9 @@ namespace ChimeraTK {
     void prepare();
 
     /// callback function for the client
+
+    static void eventHandler(
+        UA_Client*, UA_UInt32 subId, void*, UA_UInt32 monId, void* monContext, const UA_KeyValueMap eventFields);
     //    template <typename UAType>
     static void responseHandler(
         UA_Client* client, UA_UInt32 subId, void* subContext, UA_UInt32 monId, void* monContext, UA_DataValue* value);
