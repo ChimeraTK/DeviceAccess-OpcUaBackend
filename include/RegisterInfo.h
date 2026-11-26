@@ -21,7 +21,7 @@ namespace ChimeraTK {
         const UA_UInt32& dataType, const size_t& arrayLength, const std::string& serverAddress,
         const std::string& description, const bool& isReadonly);
     void addPropertyVoid(const std::string& serverAddress, const std::string& browseName, const UA_NodeId& sourceNode,
-        const UA_EventFilter& eventFilter, const uint32_t& queueSize);
+        const UA_EventFilter& eventFilter, const std::string& eventFilterStr, const uint32_t& queueSize);
   };
 
   /**
@@ -41,8 +41,10 @@ namespace ChimeraTK {
     }
 
     OpcUABackendRegisterInfo(const std::string& serverAddress, const std::string& node_browseName,
-        const UA_NodeId& idPassed, const UA_EventFilter& filterPassed, const uint32_t& queueSize = 1)
-    : serverAddress(serverAddress), nodeBrowseName(node_browseName), queueSize(queueSize) {
+        const UA_NodeId& idPassed, const UA_EventFilter& filterPassed, const std::string& eventFilterStr,
+        const uint32_t& queueSize = 1)
+    : serverAddress(serverAddress), nodeBrowseName(node_browseName), queueSize(queueSize),
+      eventFilterStr(eventFilterStr) {
       path = RegisterPath(serverAddress) / RegisterPath(node_browseName);
       UA_NodeId_init(&id);
       UA_NodeId_copy(&idPassed, &id);
@@ -76,7 +78,7 @@ namespace ChimeraTK {
       description(other.description), unit(other.unit), dataType(other.dataType), dataDescriptor(other.dataDescriptor),
       isReadonly(other.isReadonly), isNumeric(other.isNumeric), arrayLength(other.arrayLength),
       accessModes(other.accessModes), indexRange(other.indexRange), namespaceIndex(other.namespaceIndex),
-      queueSize(other.queueSize) {
+      queueSize(other.queueSize), eventFilterStr(other.eventFilterStr) {
       UA_NodeId_init(&id);
       UA_NodeId_copy(&other.id, &id);
       if(other.dataDescriptor.fundamentalType() == DataDescriptor::FundamentalType::nodata) {
@@ -104,6 +106,7 @@ namespace ChimeraTK {
       if(other.dataDescriptor.fundamentalType() == DataDescriptor::FundamentalType::nodata) {
         UA_EventFilter_copy(&other.eventFilter, &eventFilter);
       }
+      eventFilterStr = other.eventFilterStr;
       return *this;
     }
 
@@ -140,10 +143,11 @@ namespace ChimeraTK {
     size_t arrayLength{0};
     AccessModeFlags accessModes{};
     UA_NodeId id{};
-    std::string indexRange{""};
+    std::string indexRange;
 
     // event information
     UA_EventFilter eventFilter{};
+    std::string eventFilterStr;
     uint32_t queueSize{0};
   };
 } // namespace ChimeraTK

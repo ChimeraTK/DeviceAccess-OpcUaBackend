@@ -237,8 +237,8 @@ namespace ChimeraTK {
         }
       }
       for(const auto& event : reader.events) {
-        addCatalogueEntryEvent(
-            std::make_shared<std::string>(event._targetName), event._sourceNode, event._eventFilter, event._queueSize);
+        addCatalogueEntryEvent(std::make_shared<std::string>(event._targetName), event._sourceNode, event._eventFilter,
+            event._eventFilterStr, event._queueSize);
       }
       UA_LOG_INFO(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
           "Set up OPC UA device from map file %s using XML reader.", _mapfile.c_str());
@@ -350,8 +350,9 @@ namespace ChimeraTK {
   }
 
   void OpcUABackend::addCatalogueEntryEvent(const std::shared_ptr<std::string>& nodeName, const UA_NodeId& sourceNode,
-      const UA_EventFilter& filter, const uint32_t& queueSize) {
-    _catalogue_mutable.addPropertyVoid(_connection->serverAddress, *(nodeName.get()), sourceNode, filter, queueSize);
+      const UA_EventFilter& filter, const std::string& filterStr, const uint32_t& queueSize) {
+    _catalogue_mutable.addPropertyVoid(
+        _connection->serverAddress, *(nodeName.get()), sourceNode, filter, filterStr, queueSize);
   }
 
   void OpcUABackend::addCatalogueEntry(
