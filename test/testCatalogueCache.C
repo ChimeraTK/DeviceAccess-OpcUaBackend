@@ -17,5 +17,5 @@ using namespace boost::unit_test_framework;
 
 BOOST_AUTO_TEST_CASE(testReading) {
   auto cat = ChimeraTK::Cache::readCatalogue("opcua_cache.xml");
-  BOOST_CHECK_EQUAL(cat.getNumberOfRegisters(), 6);
+  BOOST_CHECK_EQUAL(cat.getNumberOfRegisters(), 7);
 }

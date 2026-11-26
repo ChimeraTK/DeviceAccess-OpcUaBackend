@@ -266,7 +266,7 @@ namespace ChimeraTK {
       const bool& isChimeraTKEvent, const uint32_t& queueSize, const std::string& eventFilterStr,
       const std::vector<std::string>& fields)
   : _sourceNodeInt(sourceID), _sourceNode(UA_NODEID_NUMERIC(ns, sourceID)), _namespace(ns), _targetName(targetName),
-    _fields(fields), isChimeraTKEvent(isChimeraTKEvent), _queueSize(queueSize) {
+    _fields(fields), isChimeraTKEvent(isChimeraTKEvent), _queueSize(queueSize), _eventFilterStr(eventFilterStr) {
     UA_EventFilter_init(&_eventFilter);
     UA_StatusCode rc =
         UA_EventFilter_parse(&_eventFilter, UA_STRING(const_cast<char*>(eventFilterStr.c_str())), nullptr);
@@ -279,7 +279,7 @@ namespace ChimeraTK {
       const bool& isChimeraTKEvent, const uint32_t& queueSize, const std::string& eventFilterStr,
       const std::vector<std::string>& fields)
   : _sourceNodeStr(sourceID), _namespace(ns), _targetName(targetName), _fields(fields),
-    isChimeraTKEvent(isChimeraTKEvent), _queueSize(queueSize) {
+    isChimeraTKEvent(isChimeraTKEvent), _queueSize(queueSize), _eventFilterStr(eventFilterStr) {
     UA_EventFilter_init(&_eventFilter);
     _sourceNode = UA_NODEID_STRING_ALLOC(ns, sourceID.c_str());
     UA_StatusCode rc =
@@ -297,13 +297,14 @@ namespace ChimeraTK {
   MapEvent::MapEvent(const MapEvent& other)
   : _namespace(other._namespace), _sourceNodeStr(other._sourceNodeStr), _sourceNodeInt(other._sourceNodeInt),
     _fields(other._fields), _targetName(other._targetName), isChimeraTKEvent(other.isChimeraTKEvent),
-    _queueSize(other._queueSize) {
+    _eventFilterStr(other._eventFilterStr), _queueSize(other._queueSize) {
     UA_NodeId_copy(&other._sourceNode, &_sourceNode);
     UA_EventFilter_copy(&other._eventFilter, &_eventFilter);
   }
   MapEvent& MapEvent::operator=(const MapEvent& other) {
     if(this != &other) {
       UA_NodeId_clear(&_sourceNode);
+      UA_EventFilter_clear(&_eventFilter);
       _namespace = other._namespace;
       _sourceNodeStr = other._sourceNodeStr;
       _sourceNodeInt = other._sourceNodeInt;
@@ -311,6 +312,7 @@ namespace ChimeraTK {
       _targetName = other._targetName;
       isChimeraTKEvent = other.isChimeraTKEvent;
       _queueSize = other._queueSize;
+      _eventFilterStr = other._eventFilterStr;
       UA_NodeId_copy(&other._sourceNode, &_sourceNode);
       UA_EventFilter_copy(&other._eventFilter, &_eventFilter);
     }
@@ -319,7 +321,7 @@ namespace ChimeraTK {
   MapEvent::MapEvent(MapEvent&& other) noexcept
   : _namespace(other._namespace), _sourceNodeStr(std::move(other._sourceNodeStr)), _sourceNodeInt(other._sourceNodeInt),
     _sourceNode(other._sourceNode), _fields(std::move(other._fields)), isChimeraTKEvent(other.isChimeraTKEvent),
-    _queueSize(other._queueSize) {
+    _queueSize(other._queueSize), _eventFilterStr(std::move(other._eventFilterStr)) {
     UA_NodeId_init(&other._sourceNode);       // Reset source so it won't free our data
     UA_EventFilter_init(&other._eventFilter); // Reset source so it won't free our data
   }
@@ -335,6 +337,9 @@ namespace ChimeraTK {
       _targetName = std::move(other._targetName);
       isChimeraTKEvent = other.isChimeraTKEvent;
       _queueSize = other._queueSize;
+      _eventFilterStr = std::move(other._eventFilterStr);
+      UA_NodeId_init(&other._sourceNode);       // Reset source so it won't free our data
+      UA_EventFilter_init(&other._eventFilter); // Reset source so it won't
     }
     return *this;
   }

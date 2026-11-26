@@ -70,6 +70,21 @@
                     <xs:documentation> Index range of the node as given in the map file. </xs:documentation>
                 </xs:annotation>
             </xs:element>
+            <xs:element type="xs:byte" name="isEvent">
+                <xs:annotation>
+                    <xs:documentation> Node is an event source. </xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element type="xs:byte" name="queueSize">
+                <xs:annotation>
+                    <xs:documentation> The queue size for the event subscription. </xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element type="xs:string" name="eventFilter">
+                <xs:annotation>
+                    <xs:documentation> The event filter for the event. </xs:documentation>
+                </xs:annotation>
+            </xs:element>
         </xs:sequence>
     </xs:complexType>
 

@@ -124,10 +124,11 @@ namespace ChimeraTK::Cache {
 
   void parseRegister(
       xmlpp::Element const* registerNode, OpcUaBackendRegisterCatalogue& catalogue, const std::string& serverAddress) {
-    std::string nodeId, name, description, indexRange;
-    bool isReadonly, isNumeric;
+    std::string nodeId, name, description, indexRange, eventFilterStr;
+    bool isReadonly, isNumeric, isEvent;
     uint32_t typeId;
     uint16_t namespaceId;
+    uint32_t queueSize;
     unsigned int length{};
     ChimeraTK::DataDescriptor descriptor{};
     ChimeraTK::AccessModeFlags flags{};
@@ -173,14 +174,43 @@ namespace ChimeraTK::Cache {
           indexRange = e->get_child_text()->get_content();
         }
       }
+      else if(nodeName == "isEvent") {
+        isEvent = (bool)parseTypeId(e);
+      }
+      else if(nodeName == "queueSize") {
+        queueSize = parseTypeId(e);
+      }
+      else if(nodeName == "eventFilter") {
+        if(e->has_child_text()) {
+          eventFilterStr = e->get_child_text()->get_content();
+        }
+      }
     }
-    if(isNumeric) {
-      catalogue.addProperty(UA_NODEID_NUMERIC(namespaceId, std::stoul(nodeId)), name, indexRange, typeId, length,
-          serverAddress, description, isReadonly);
+    if(isEvent) {
+      UA_EventFilter filter;
+      UA_EventFilter_init(&filter);
+      UA_StatusCode rc = UA_EventFilter_parse(&filter, UA_STRING(const_cast<char*>(eventFilterStr.c_str())), nullptr);
+      if(rc != UA_STATUSCODE_GOOD) {
+        throw std::invalid_argument(std::string("Parse filter query failed: ") + UA_StatusCode_name(rc));
+      }
+      if(isNumeric) {
+        catalogue.addPropertyVoid(
+            serverAddress, name, UA_NODEID_NUMERIC(namespaceId, std::stoul(nodeId)), filter, eventFilterStr, queueSize);
+      }
+      else {
+        catalogue.addPropertyVoid(serverAddress, name, UA_NODEID_STRING(namespaceId, const_cast<char*>(nodeId.c_str())),
+            filter, eventFilterStr, queueSize);
+      }
     }
     else {
-      catalogue.addProperty(UA_NODEID_STRING(namespaceId, const_cast<char*>(nodeId.c_str())), name, indexRange, typeId,
-          length, serverAddress, description, isReadonly);
+      if(isNumeric) {
+        catalogue.addProperty(UA_NODEID_NUMERIC(namespaceId, std::stoul(nodeId)), name, indexRange, typeId, length,
+            serverAddress, description, isReadonly);
+      }
+      else {
+        catalogue.addProperty(UA_NODEID_STRING(namespaceId, const_cast<char*>(nodeId.c_str())), name, indexRange,
+            typeId, length, serverAddress, description, isReadonly);
+      }
     }
   }
 
@@ -225,5 +255,13 @@ namespace ChimeraTK::Cache {
 
     auto* indexRangeTag = registerTag->add_child("indexRange");
     indexRangeTag->set_child_text(static_cast<std::string>(r.indexRange));
+
+    auto* isEventTag = registerTag->add_child("isEvent");
+    isEventTag->set_child_text(
+        std::to_string(r.dataDescriptor.fundamentalType() == ChimeraTK::DataDescriptor::FundamentalType::nodata));
+    auto* queueSizeTag = registerTag->add_child("queueSize");
+    queueSizeTag->set_child_text(std::to_string(r.queueSize));
+    auto* eventFilterTag = registerTag->add_child("eventFilter");
+    eventFilterTag->set_child_text(r.eventFilterStr);
   }
 } // namespace ChimeraTK::Cache

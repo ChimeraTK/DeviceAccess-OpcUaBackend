@@ -13,6 +13,9 @@
     <nameSpace>1</nameSpace>
     <isNumeric>0</isNumeric>
     <indexRange></indexRange>
+    <isEvent>0</isEvent>
+    <queueSize>1</queueSize>
+    <eventFilter></eventFilter>
   </register>
   <register>
     <name>/test/intRO</name>
@@ -24,6 +27,9 @@
     <nameSpace>1</nameSpace>
     <isNumeric>0</isNumeric>
     <indexRange></indexRange>
+    <isEvent>0</isEvent>
+    <queueSize>1</queueSize>
+    <eventFilter></eventFilter>
   </register>
   <register>
     <name>/test/stringRO</name>
@@ -35,6 +41,9 @@
     <nameSpace>1</nameSpace>
     <isNumeric>0</isNumeric>
     <indexRange></indexRange>
+    <isEvent>0</isEvent>
+    <queueSize>1</queueSize>
+    <eventFilter></eventFilter>
   </register>
   <register>
     <name>/test/doubleRW</name>
@@ -46,6 +55,9 @@
     <nameSpace>1</nameSpace>
     <isNumeric>0</isNumeric>
     <indexRange></indexRange>
+    <isEvent>0</isEvent>
+    <queueSize>1</queueSize>
+    <eventFilter></eventFilter>
   </register>
   <register>
     <name>/test/intRW</name>
@@ -57,6 +69,9 @@
     <nameSpace>1</nameSpace>
     <isNumeric>0</isNumeric>
     <indexRange></indexRange>
+    <isEvent>0</isEvent>
+    <queueSize>1</queueSize>
+    <eventFilter></eventFilter>
   </register>
   <register>
     <name>/test/stringRW</name>
@@ -68,5 +83,23 @@
     <nameSpace>1</nameSpace>
     <isNumeric>0</isNumeric>
     <indexRange>1:45</indexRange>
+    <isEvent>0</isEvent>
+    <queueSize>1</queueSize>
+    <eventFilter></eventFilter>
+  </register>
+  <register>
+    <nodeId>2253</nodeId>
+    <name>/test/event</name>
+    <description></description>
+    <length>1</length>
+    <access_mode>wait_for_new_data</access_mode>
+    <readOnly>1</readOnly>
+    <typeId>2041</typeId>
+    <nameSpace>0</nameSpace>
+    <isNumeric>1</isNumeric>
+    <indexRange></indexRange>
+    <isEvent>1</isEvent>
+    <queueSize>100</queueSize>
+    <eventFilter>SELECT /Time, /EventType WHERE /SourceName == String "Trigger_SampleEvent"</eventFilter>
   </register>
 </ctk:catalogue>

@@ -55,14 +55,15 @@ namespace ChimeraTK {
   struct MapEvent {
     //@ToDo: Fields are not used because they are fixed in the backend to the fields needed.
     std::vector<std::string> _fields;
-    UA_UInt16 _namespace;           ///< Namespace
-    std::string _sourceNodeStr{""}; ///< Source node ID as string (if applicable)
-    UA_UInt32 _sourceNodeInt{0};    ///< Source node ID as integer (if applicable)
-    UA_NodeId _sourceNode{};        ///< The node emitting the event
-    std::string _targetName{""};    ///< The name that is used in the device.
-    bool isChimeraTKEvent{false};   ///< True if the event is a ChimeraTK event, false otherwise
-    UA_EventFilter _eventFilter{};  ///< The event filter for the event
-    uint32_t _queueSize{0};         ///< The queue size for the event subscription.
+    UA_UInt16 _namespace;            ///< Namespace
+    std::string _sourceNodeStr{""};  ///< Source node ID as string (if applicable)
+    UA_UInt32 _sourceNodeInt{0};     ///< Source node ID as integer (if applicable)
+    UA_NodeId _sourceNode{};         ///< The node emitting the event
+    std::string _targetName{""};     ///< The name that is used in the device.
+    bool isChimeraTKEvent{false};    ///< True if the event is a ChimeraTK event, false otherwise
+    UA_EventFilter _eventFilter{};   ///< The event filter for the event
+    std::string _eventFilterStr{""}; ///< The event filter for the event as string
+    uint32_t _queueSize{0};          ///< The queue size for the event subscription.
 
     /**
      * Construct MapElement for int node ID.
