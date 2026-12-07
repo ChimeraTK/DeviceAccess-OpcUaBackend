@@ -9,6 +9,7 @@
 
 #include "MapFile.h"
 
+#include "OPC-UA-Backend.h"
 #include "XmlTools.h"
 
 #include <libxml++/libxml++.h>
@@ -124,12 +125,66 @@ namespace ChimeraTK {
               reg->get_line(), _file.c_str());
           continue;
         }
+        const auto* dataElement = dynamic_cast<const xmlpp::Element*>(reg->get_first_child("data"));
+        std::vector<FieldData> fields;
+        if(dataElement) {
+          for(auto* const fieldNode : dataElement->get_children()) {
+            const auto* fieldElement = dynamic_cast<const xmlpp::Element*>(fieldNode);
+            if(fieldElement == nullptr) {
+              continue;
+            }
+            if(fieldElement->get_name() == "field") {
+              std::string fieldTargetName, fieldSourceName;
+              UA_UInt32 fieldDataType = 0;
+              auto* targetNameAttribute = fieldElement->get_attribute("targetName");
+              if(targetNameAttribute) {
+                fieldTargetName = targetNameAttribute->get_value();
+              }
+              else {
+                UA_LOG_ERROR(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
+                    "Failed reading line %d from mapping file %s ( -> targetName attribute is missing for field "
+                    "entry).",
+                    reg->get_line(), _file.c_str());
+                continue;
+              }
+              auto* typeAttribute = fieldElement->get_attribute("type");
+              if(typeAttribute) {
+                try {
+                  fieldDataType = std::stoul(typeAttribute->get_value());
+                }
+                catch(std::invalid_argument& e) {
+                  UA_LOG_ERROR(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
+                      "Failed reading line %d from mapping file %s ( -> type attribute is not a valid number for field "
+                      "entry).",
+                      reg->get_line(), _file.c_str());
+                  continue;
+                }
+                catch(std::out_of_range& e) {
+                  UA_LOG_ERROR(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
+                      "Failed reading line %d from mapping file %s ( -> type attribute is out of range for field "
+                      "entry).",
+                      reg->get_line(), _file.c_str());
+                  continue;
+                }
+              }
+              fieldSourceName = fieldElement->get_child_text()->get_content();
+              fields.emplace_back(fieldTargetName, fieldDataType, fieldSourceName);
+            }
+          }
+        }
+
         const auto* filterElement = dynamic_cast<const xmlpp::Element*>(reg->get_first_child("filter"));
         std::string defaultSelect = "SELECT /Time, /EventType";
+        for(const auto& field : fields) {
+          defaultSelect += ", /" + field._fieldName;
+        }
         if(isChimeraTKEvent) {
-          defaultSelect = std::format(R"(SELECT /Time, /EventType, /Validity WHERE /SourceName == String "{}")", name);
+          defaultSelect = std::format(R"({}, /Validity WHERE /SourceName == String "{}")", defaultSelect, name);
           filterContent = defaultSelect;
         }
+        // if a non CTK event with no data is subscribed the Validity data filter will fail and set the Validity to 0 in
+        // the event handler.
+        fields.emplace_back(name, UA_TYPES_UINT32, "Validity");
         filterContent = defaultSelect;
         if(filterElement) {
           if(isChimeraTKEvent) {
@@ -185,12 +240,12 @@ namespace ChimeraTK {
         try {
           UA_UInt32 id = std::stoul(node);
           UA_UInt16 ns = std::stoul(nsString);
-          events.emplace_back(id, ns, name, isChimeraTKEvent, queueSize, filterContent);
+          events.emplace_back(id, ns, name, isChimeraTKEvent, queueSize, filterContent, fields);
         }
         catch(std::invalid_argument& e) {
           try {
             UA_UInt16 ns = std::stoul(nsString);
-            events.emplace_back(_serverRootNode + node, ns, name, isChimeraTKEvent, queueSize, filterContent);
+            events.emplace_back(_serverRootNode + node, ns, name, isChimeraTKEvent, queueSize, filterContent, fields);
           }
           catch(std::invalid_argument& innerError) {
             UA_LOG_ERROR(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
@@ -264,7 +319,7 @@ namespace ChimeraTK {
 
   MapEvent::MapEvent(const UA_UInt32& sourceID, const UA_UInt16& ns, const std::string& targetName,
       const bool& isChimeraTKEvent, const uint32_t& queueSize, const std::string& eventFilterStr,
-      const std::vector<std::string>& fields)
+      const std::vector<FieldData>& fields)
   : _sourceNodeInt(sourceID), _sourceNode(UA_NODEID_NUMERIC(ns, sourceID)), _namespace(ns), _targetName(targetName),
     _fields(fields), isChimeraTKEvent(isChimeraTKEvent), _queueSize(queueSize), _eventFilterStr(eventFilterStr) {
     UA_EventFilter_init(&_eventFilter);
@@ -277,7 +332,7 @@ namespace ChimeraTK {
 
   MapEvent::MapEvent(const std::string& sourceID, const UA_UInt16& ns, const std::string& targetName,
       const bool& isChimeraTKEvent, const uint32_t& queueSize, const std::string& eventFilterStr,
-      const std::vector<std::string>& fields)
+      const std::vector<FieldData>& fields)
   : _sourceNodeStr(sourceID), _namespace(ns), _targetName(targetName), _fields(fields),
     isChimeraTKEvent(isChimeraTKEvent), _queueSize(queueSize), _eventFilterStr(eventFilterStr) {
     UA_EventFilter_init(&_eventFilter);

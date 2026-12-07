@@ -59,12 +59,43 @@
 			</xs:extension>
 		</xs:simpleContent>
 	</xs:complexType>
+	<xs:complexType name="fieldType">
+		<xs:simpleContent>
+			<xs:annotation>
+				<xs:documentation xml:lang="en"> A field extracted from the event. </xs:documentation>
+			</xs:annotation>
+			<xs:extension base="ctkbackend:nonEmptyString">
+				<xs:attribute type="ctkbackend:nonEmptyString" name="targetName" use="required">
+					<xs:annotation>
+						<xs:documentation xml:lang="en"> Name of the event data as it will appear in the device. </xs:documentation>
+					</xs:annotation>
+				</xs:attribute>
+				<xs:attribute type="xs:unsignedInt" name="type" use="required">
+					<xs:annotation>
+						<xs:documentation xml:lang="en"> The OPC UA data type identifier for this field. </xs:documentation>
+					</xs:annotation>
+				</xs:attribute>
+			</xs:extension>
+		</xs:simpleContent>
+	</xs:complexType>
+	<xs:complexType name="dataType">
+		<xs:sequence>
+			<xs:element type="ctkbackend:fieldType" name="field" minOccurs="1" maxOccurs="unbounded">
+				<xs:annotation>
+					<xs:documentation xml:lang="en"> Field definitions for data extraction from events.
+						Multiple fields can be specified. </xs:documentation>
+				</xs:annotation>
+			</xs:element>
+		</xs:sequence>
+	</xs:complexType>
 	<xs:complexType name="eventType">
 		<xs:all>
 			<xs:element type="ctkbackend:nonEmptyString" name="targetName">
 				<xs:annotation>
 					<xs:documentation xml:lang="en"> Name of the event as it will appear in the device. The
-						register is a void register that can only be read with AccessMode::wait_for_new_data. </xs:documentation>
+						register is a void register that can only be read with AccessMode::wait_for_new_data. If
+						data fields are defined, they will be extracted from the event and made available as
+						separate registers. Set register names in the field elements. </xs:documentation>
 				</xs:annotation>
 			</xs:element>
 			<xs:element type="ctkbackend:nonEmptyString" name="filter" minOccurs="0">
@@ -79,6 +110,12 @@
 				<xs:annotation>
 					<xs:documentation xml:lang="en"> Optional node that emits the event. If not given the
 						Server object (ns=0;i=2253) is used. </xs:documentation>
+				</xs:annotation>
+			</xs:element>
+			<xs:element type="ctkbackend:dataType" name="data" minOccurs="0">
+				<xs:annotation>
+					<xs:documentation xml:lang="en"> Optional data section defining fields to be extracted
+						from the event. </xs:documentation>
 				</xs:annotation>
 			</xs:element>
 		</xs:all>

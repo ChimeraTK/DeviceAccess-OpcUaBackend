@@ -373,6 +373,8 @@ UA_StatusCode OPCUAServer::add_void_event_type() {
   retval |= addEventProperty(void_event_NodeId, const_cast<char*>("Description"), UA_TYPES[UA_TYPES_STRING].typeId);
   retval |= addEventProperty(void_event_NodeId, const_cast<char*>("Type"), UA_TYPES[UA_TYPES_STRING].typeId);
   retval |= addEventProperty(void_event_NodeId, const_cast<char*>("Validity"), UA_TYPES[UA_TYPES_INT32].typeId);
+  retval |= addEventProperty(void_event_NodeId, const_cast<char*>("DataFieldInt32"), UA_TYPES[UA_TYPES_INT32].typeId);
+  retval |= addEventProperty(void_event_NodeId, const_cast<char*>("DataFieldDouble"), UA_TYPES[UA_TYPES_DOUBLE].typeId);
   return retval;
 }
 
@@ -382,6 +384,14 @@ void OPCUAServer::fireEvent(UA_UInt16 severity, UA_Int32 validity, const std::st
   // Set Vality
   UA_KeyValueMap_setScalar(
       &eventFields, UA_QUALIFIEDNAME(0, const_cast<char*>("/Validity")), &validity, &UA_TYPES[UA_TYPES_INT32]);
+  // Set DataFieldInt32
+  UA_Int32 dataFieldInt32 = 42;
+  UA_KeyValueMap_setScalar(&eventFields, UA_QUALIFIEDNAME(0, const_cast<char*>("/DataFieldInt32")), &dataFieldInt32,
+      &UA_TYPES[UA_TYPES_INT32]);
+  // Set DataFieldDouble
+  UA_Double dataFieldDouble = 42.0;
+  UA_KeyValueMap_setScalar(&eventFields, UA_QUALIFIEDNAME(0, const_cast<char*>("/DataFieldDouble")), &dataFieldDouble,
+      &UA_TYPES[UA_TYPES_DOUBLE]);
   UA_String uaSourceName = UA_STRING(const_cast<char*>(sourceName.c_str()));
   UA_KeyValueMap_setScalar(
       &eventFields, UA_QUALIFIEDNAME(0, const_cast<char*>("/SourceName")), &uaSourceName, &UA_TYPES[UA_TYPES_STRING]);

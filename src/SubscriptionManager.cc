@@ -25,6 +25,19 @@
 
 namespace ChimeraTK {
 
+  MonitorItem::MonitorItem(const std::string& browseName, const UA_NodeId& node,
+      OpcUABackendRegisterAccessorBase* accessor, const uint32_t& queueSize, const UA_EventFilter& filter, bool isEvent,
+      bool isDataEvent)
+  : node(node), browseName(browseName), eventFilter(filter), isEvent(isEvent), queueSize(queueSize),
+    isDataEvent(isDataEvent) {
+    if(isEvent) {
+      eventFields[accessor->info->eventFieldData._fieldName].push_back(accessor);
+    }
+    else {
+      accessors.push_back(accessor);
+    }
+  };
+
   void OPCUASubscriptionManager::deleteSubscriptionCallback(
       UA_Client* client, UA_UInt32 subscriptionId, void* /*subscriptionContext*/) {
     UA_LOG_INFO(
@@ -52,7 +65,7 @@ namespace ChimeraTK {
     if(_subscriptionActive) {
       _run = true;
       UA_LOG_INFO(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
-          "Starting subscription thread with publishing interval of %fms.", _connection->publishingInterval);
+          "Starting subscription thread with publishing interval of %lu ms.", _connection->publishingInterval);
       opcuaThread = std::make_unique<std::thread>(&OPCUASubscriptionManager::runClient, this);
     }
     else {
@@ -186,9 +199,19 @@ namespace ChimeraTK {
       UA_Client*, UA_UInt32 subId, void*, UA_UInt32 monId, void* monContext, const UA_KeyValueMap eventFields) {
     // UA_DateTime* sourceTime;
     UA_DateTime sourceTime = UA_DateTime_now();
-    UA_UInt32 validity = 1;
     auto* base = reinterpret_cast<OPCUASubscriptionManager*>(monContext);
+    if(base->subscriptionMap.count(monId) == 0) {
+      UA_LOG_ERROR(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
+          "Event handler for monitored item with id %d called but item is already removed.", subId);
+      return;
+    }
+    if(!base->subscriptionMap[monId]->active) {
+      UA_LOG_DEBUG(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
+          "Event handler for monitored item with id %d called but item is not active.", subId);
+      return;
+    }
 
+    // loop once to find source time
     for(size_t i = 0; i < eventFields.mapSize; ++i) {
       const UA_KeyValuePair& kv = eventFields.map[i];
       std::string key = std::string(reinterpret_cast<const char*>(kv.key.name.data), kv.key.name.length);
@@ -211,50 +234,68 @@ namespace ChimeraTK {
           }
         }
       }
-      else if(key == "/Validity") {
-        if(kv.value.data == nullptr) {
-          UA_LOG_WARNING(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
-              "Event validity is null. This should not happen. Setting validity to 0.");
-          validity = 0;
-        }
-        else {
-          validity = *static_cast<UA_UInt32*>(kv.value.data);
-          UA_LOG_DEBUG(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND, "Event validity: %d", validity);
-        }
-      }
     }
     UA_DateTimeStruct dts = UA_DateTime_toStruct(sourceTime + UA_DateTime_localTimeUtcOffset());
     UA_LOG_DEBUG(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
         "Subscription handler called. Source time stamp: %02u-%02u-%04u %02u:%02u:%02u.%03u", dts.day, dts.month,
         dts.year, dts.hour, dts.min, dts.sec, dts.milliSec);
-    try {
-      if(base->subscriptionMap.at(monId)->active) {
-        // only lock the mutex if active. This is used when unsubscribing to avoid dead locks
-        std::lock_guard<std::mutex> lock(base->mutex);
-        base->subscriptionMap[monId]->hasException = false;
-        UA_LOG_DEBUG(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND, "Pushing data to queue for %zu accessors.",
-            base->subscriptionMap[monId]->accessors.size());
-        UA_DataValue value;
-        UA_DataValue_init(&value);
-        UA_Variant_setScalar(&value.value, &validity, &UA_TYPES[UA_TYPES_UINT32]);
-        value.hasValue = true;
-        value.sourceTimestamp = sourceTime;
-        value.hasSourceTimestamp = true;
-        value.serverTimestamp = UA_DateTime_now();
-        value.hasServerTimestamp = true;
-        value.hasStatus = true;
-        value.status = UA_STATUSCODE_GOOD;
-        for(auto& accessor : base->subscriptionMap[monId]->accessors) {
-          ManagedDataValue data(&value);
-          accessor->notifications.push_overwrite(std::move(data));
+    bool validityFound = false;
+    for(size_t i = 0; i < eventFields.mapSize; ++i) {
+      const UA_KeyValuePair& kv = eventFields.map[i];
+      std::string key = std::string(reinterpret_cast<const char*>(kv.key.name.data), kv.key.name.length);
+      if(base->subscriptionMap[monId]->eventFields.count(key.substr(1, key.size() - 1)) > 0) {
+        if(!validityFound && key == "/Validity") {
+          validityFound = true;
+        }
+        if(base->subscriptionMap.at(monId)->active) {
+          // only lock the mutex if active. This is used when unsubscribing to avoid dead locks
+          std::lock_guard<std::mutex> lock(base->mutex);
+          base->subscriptionMap[monId]->hasException = false;
+          UA_LOG_DEBUG(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
+              "Pushing event data for data field %s to queue for %zu accessors.", key.c_str(),
+              base->subscriptionMap[monId]->eventFields[key.substr(1, key.size() - 1)].size());
+          for(auto& accessor : base->subscriptionMap[monId]->eventFields[key.substr(1, key.size() - 1)]) {
+            ManagedDataValue dataCopy(&kv.value, sourceTime);
+            accessor->notifications.push_overwrite(std::move(dataCopy));
+          }
         }
       }
     }
-    catch(std::out_of_range& e) {
-      // When calling unsubscribe the item is removed before it is unsubscribed from the client, which might trigger
-      // the response handler.
-      UA_LOG_ERROR(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
-          "Response handler for monitored item with id %d called but item is already removed.", subId);
+    // For events without Validity field (no ChimeraTK events) we set the Validity to 1 in the event handler.
+    if(!validityFound) {
+      try {
+        // This was tested in the beginning already but might have changed in the meantime. So check again if the
+        // subscription is still active.
+        if(base->subscriptionMap.at(monId)->active) {
+          // only lock the mutex if active. This is used when unsubscribing to avoid dead locks
+          std::lock_guard<std::mutex> lock(base->mutex);
+          base->subscriptionMap[monId]->hasException = false;
+          UA_LOG_DEBUG(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
+              "Pushing data to queue for %zu accessors.", base->subscriptionMap[monId]->accessors.size());
+          UA_DataValue value;
+          UA_DataValue_init(&value);
+          // Set validity to 0 (ok), because this is a valid event.
+          UA_UInt32 validity = 0;
+          UA_Variant_setScalar(&value.value, &validity, &UA_TYPES[UA_TYPES_UINT32]);
+          value.hasValue = true;
+          value.sourceTimestamp = sourceTime;
+          value.hasSourceTimestamp = true;
+          value.serverTimestamp = UA_DateTime_now();
+          value.hasServerTimestamp = true;
+          value.hasStatus = true;
+          value.status = UA_STATUSCODE_GOOD;
+          for(auto& accessor : base->subscriptionMap[monId]->eventFields["Validity"]) {
+            ManagedDataValue dataCopy(&value);
+            accessor->notifications.push_overwrite(std::move(dataCopy));
+          }
+        }
+      }
+      catch(std::out_of_range& e) {
+        // When calling unsubscribe the item is removed before it is unsubscribed from the client, which might trigger
+        // the response handler.
+        UA_LOG_ERROR(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
+            "Response handler for monitored item with id %d called but item is already removed.", subId);
+      }
     }
   }
 
@@ -340,7 +381,7 @@ namespace ChimeraTK {
           monRequest.requestedParameters.queueSize = item.queueSize;
         }
         // sampling interval equal to the publishing interval set for the subscription
-        if(!item.accessors.at(0)->info->indexRange.empty()) {
+        else if(!item.accessors.at(0)->info->indexRange.empty()) {
           UA_LOG_INFO(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
               "Using data range %s for monitored item of %s.", item.accessors.at(0)->info->indexRange.c_str(),
               item.browseName.c_str());
@@ -357,20 +398,11 @@ namespace ChimeraTK {
             monResponse = UA_Client_MonitoredItems_createEvent(_connection->client.get(), _subscriptionID,
                 UA_TIMESTAMPSTORETURN_BOTH, monRequest, this, &OPCUASubscriptionManager::eventHandler, NULL);
             if(item.active) {
-              UA_DataValue value;
-              UA_DataValue_init(&value);
-              UA_UInt32 validity = 1;
-              UA_Variant_setScalar(&value.value, &validity, &UA_TYPES[UA_TYPES_UINT32]);
-              value.hasValue = true;
-              value.sourceTimestamp = UA_DateTime_now();
-              value.hasSourceTimestamp = true;
-              value.serverTimestamp = UA_DateTime_now();
-              value.hasServerTimestamp = true;
-              value.hasStatus = true;
-              value.status = UA_STATUSCODE_GOOD;
-              for(auto& accessor : item.accessors) {
-                ManagedDataValue data(&value);
-                accessor->notifications.push_overwrite(std::move(data));
+              for(auto& field : item.eventFields) {
+                for(auto& accessor : field.second) {
+                  ManagedDataValue data(item.isDataEvent, accessor->info->eventFieldData._dataType);
+                  accessor->notifications.push_overwrite(std::move(data));
+                }
               }
             }
           }
@@ -411,15 +443,20 @@ namespace ChimeraTK {
 
   void OPCUASubscriptionManager::subscribe(const std::string& browseName, const UA_NodeId& node,
       OpcUABackendRegisterAccessorBase* accessor, const uint32_t& queueSize, const UA_EventFilter& eventFilter,
-      bool isEvent) {
+      bool isEvent, bool isEventData, const UA_UInt32& typeId) {
     //\ToDo: Check if already monitored based on node using the NodeStore?!
     std::deque<MonitorItem>::iterator it;
     mutex.lock();
-    it = std::find(_items.begin(), _items.end(), browseName);
+    if(isEvent) {
+      it = std::find(_items.begin(), _items.end(), eventFilter);
+    }
+    else {
+      it = std::find(_items.begin(), _items.end(), browseName);
+    }
 
     if(it == _items.end()) {
       /* Request monitoring for the node of interest. */
-      MonitorItem item(browseName, node, accessor, queueSize, eventFilter, isEvent);
+      MonitorItem item(browseName, node, accessor, queueSize, eventFilter, isEvent, isEventData);
       _items.push_back(item);
 
       mutex.unlock();
@@ -438,29 +475,41 @@ namespace ChimeraTK {
     else {
       UA_LOG_DEBUG(
           &OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND, "Adding accessor to existing node subscription.");
-      auto* tmp = it->accessors.back();
-      it->accessors.push_back(accessor);
+      OpcUABackendRegisterAccessorBase* tmp = nullptr;
+      if(isEvent) {
+        it->eventFields[accessor->info->eventFieldData._fieldName].push_back(accessor);
+      }
+      else {
+        tmp = it->accessors.back();
+        it->accessors.push_back(accessor);
+      }
       if(it->active) {
         // if already active add initial value
         UA_LOG_DEBUG(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
             "Setting initial value for accessor with existing node subscription.");
-        std::lock_guard<std::mutex> lock(tmp->dataUpdateLock);
-        // wait for initial values that might be process in postRead at the moment
-        if(tmp->notifications.empty()) {
-          if(tmp->data.hasValue()) {
-            ManagedDataValue data(tmp->data);
-            accessor->notifications.push_overwrite(std::move(data));
+        if(!isEvent) {
+          std::lock_guard<std::mutex> lock(tmp->dataUpdateLock);
+          // wait for initial values that might be process in postRead at the moment
+          if(tmp->notifications.empty()) {
+            if(tmp->data.hasValue()) {
+              ManagedDataValue data(tmp->data);
+              accessor->notifications.push_overwrite(std::move(data));
+            }
+            else {
+              UA_LOG_DEBUG(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
+                  "No initial value available for accessor with existing node subscription.");
+            }
           }
           else {
-            UA_LOG_DEBUG(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
-                "No initial value available for accessor with existing node subscription.");
+            ManagedDataValue data(tmp->notifications.front());
+            if(data.hasValue()) {
+              accessor->notifications.push_overwrite(std::move(data));
+            }
           }
         }
         else {
-          ManagedDataValue data(tmp->notifications.front());
-          if(data.hasValue()) {
-            accessor->notifications.push_overwrite(std::move(data));
-          }
+          ManagedDataValue data(isEventData, typeId);
+          accessor->notifications.push_overwrite(std::move(data));
         }
       }
       mutex.unlock();
@@ -479,6 +528,8 @@ namespace ChimeraTK {
   }
 
   void OPCUASubscriptionManager::stopClientThread() {
+    // Set _run to false to signal the thread to exit
+    _run = false;
     if(opcuaThread && opcuaThread->joinable()) {
       opcuaThread->join();
       opcuaThread.reset(nullptr);
@@ -531,7 +582,6 @@ namespace ChimeraTK {
           std::lock_guard<std::mutex> connection_lock(_connection->client_lock);
           removeSubscription();
         }
-        _run = false;
         stopClientThread();
       }
     }

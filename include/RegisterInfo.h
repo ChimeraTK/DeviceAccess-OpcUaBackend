@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 #pragma once
 
+#include "MapFile.h"
+
 #include <ChimeraTK/BackendRegisterCatalogue.h>
+#include <ChimeraTK/DataDescriptor.h>
 
 #include <open62541/client_highlevel.h>
 /*
@@ -17,11 +20,11 @@ namespace ChimeraTK {
    public:
     // Add all registers for the given property. Registers which exist already in the catalogue (with the same name) are
     // skipped.
+    // \throws ChimeraTK::runtime_error if the data type is not supported.
     void addProperty(const UA_NodeId& node, const std::string& browseName, const std::string& range,
         const UA_UInt32& dataType, const size_t& arrayLength, const std::string& serverAddress,
         const std::string& description, const bool& isReadonly);
-    void addPropertyVoid(const std::string& serverAddress, const std::string& browseName, const UA_NodeId& sourceNode,
-        const UA_EventFilter& eventFilter, const std::string& eventFilterStr, const uint32_t& queueSize);
+    void addPropertyVoid(const std::string& serverAddress, const MapEvent& event);
   };
 
   /**
@@ -30,9 +33,9 @@ namespace ChimeraTK {
   class OpcUABackendRegisterInfo : public BackendRegisterInfoBase {
     //\ToDo: Adopt for OPC UA
    public:
-    OpcUABackendRegisterInfo(const std::string& serverAddress, const std::string& node_browseName,
-        const UA_NodeId& idPassed, const uint32_t& queueSize = 1)
-    : serverAddress(serverAddress), nodeBrowseName(node_browseName), queueSize(queueSize) {
+    OpcUABackendRegisterInfo(
+        const std::string& serverAddress, const std::string& node_browseName, const UA_NodeId& idPassed)
+    : serverAddress(serverAddress), nodeBrowseName(node_browseName) {
       path = RegisterPath(serverAddress) / RegisterPath(node_browseName);
       UA_NodeId_init(&id);
       UA_NodeId_copy(&idPassed, &id);
@@ -40,11 +43,12 @@ namespace ChimeraTK {
       isNumeric = id.identifierType == UA_NodeIdType::UA_NODEIDTYPE_NUMERIC;
     }
 
+    // Constructor for event registers
     OpcUABackendRegisterInfo(const std::string& serverAddress, const std::string& node_browseName,
         const UA_NodeId& idPassed, const UA_EventFilter& filterPassed, const std::string& eventFilterStr,
-        const uint32_t& queueSize = 1)
+        const uint32_t& queueSize = 1, const FieldData& eventFieldData = FieldData{})
     : serverAddress(serverAddress), nodeBrowseName(node_browseName), queueSize(queueSize),
-      eventFilterStr(eventFilterStr) {
+      eventFilterStr(eventFilterStr), isEvent(true), eventFieldData(eventFieldData) {
       path = RegisterPath(serverAddress) / RegisterPath(node_browseName);
       UA_NodeId_init(&id);
       UA_NodeId_copy(&idPassed, &id);
@@ -54,9 +58,8 @@ namespace ChimeraTK {
       UA_EventFilter_copy(&filterPassed, &eventFilter);
     }
 
-    OpcUABackendRegisterInfo(
-        const std::string& serverAddress, const std::string& node_browseName, const uint32_t& queueSize = 1)
-    : serverAddress(serverAddress), nodeBrowseName(node_browseName), queueSize(queueSize) {
+    OpcUABackendRegisterInfo(const std::string& serverAddress, const std::string& node_browseName)
+    : serverAddress(serverAddress), nodeBrowseName(node_browseName) {
       path = RegisterPath(serverAddress) / RegisterPath(node_browseName);
       UA_NodeId_init(&id);
       if(dataDescriptor.fundamentalType() == DataDescriptor::FundamentalType::nodata) {
@@ -78,10 +81,11 @@ namespace ChimeraTK {
       description(other.description), unit(other.unit), dataType(other.dataType), dataDescriptor(other.dataDescriptor),
       isReadonly(other.isReadonly), isNumeric(other.isNumeric), arrayLength(other.arrayLength),
       accessModes(other.accessModes), indexRange(other.indexRange), namespaceIndex(other.namespaceIndex),
-      queueSize(other.queueSize), eventFilterStr(other.eventFilterStr) {
+      queueSize(other.queueSize), eventFilterStr(other.eventFilterStr), isEvent(other.isEvent),
+      eventFieldData(other.eventFieldData), isEventData(other.isEventData) {
       UA_NodeId_init(&id);
       UA_NodeId_copy(&other.id, &id);
-      if(other.dataDescriptor.fundamentalType() == DataDescriptor::FundamentalType::nodata) {
+      if(other.isEvent) {
         UA_EventFilter_init(&eventFilter);
         UA_EventFilter_copy(&other.eventFilter, &eventFilter);
       }
@@ -103,10 +107,13 @@ namespace ChimeraTK {
       namespaceIndex = other.namespaceIndex; //?< Needed for caching
       UA_NodeId_copy(&other.id, &id);
       queueSize = other.queueSize;
-      if(other.dataDescriptor.fundamentalType() == DataDescriptor::FundamentalType::nodata) {
+      if(other.isEvent) {
         UA_EventFilter_copy(&other.eventFilter, &eventFilter);
       }
       eventFilterStr = other.eventFilterStr;
+      isEvent = other.isEvent;
+      isEventData = other.isEventData;
+      eventFieldData = other.eventFieldData;
       return *this;
     }
 
@@ -130,6 +137,8 @@ namespace ChimeraTK {
       return std::unique_ptr<BackendRegisterInfoBase>(new OpcUABackendRegisterInfo(*this));
     }
 
+    static DataDescriptor getDataDescriptorFromDataType(const UA_UInt32& dataType);
+
     RegisterPath path;
     std::string serverAddress;
     std::string nodeBrowseName;
@@ -149,5 +158,8 @@ namespace ChimeraTK {
     UA_EventFilter eventFilter{};
     std::string eventFilterStr;
     uint32_t queueSize{0};
+    bool isEvent{false};
+    bool isEventData{false};    ///< True if this is a register for event data
+    FieldData eventFieldData{}; ///< Data of the event if this is an event data register
   };
 } // namespace ChimeraTK

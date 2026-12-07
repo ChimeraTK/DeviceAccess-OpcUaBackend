@@ -37,15 +37,22 @@ namespace ChimeraTK {
                                 ///< twice in deactivateAllAndPushException
     std::string browseName;     ///< browseName - used to compare monitored items -> \ToDo: use NodeStore?!
     bool isEvent{false};        ///< True if this is an event monitored item
+    bool isDataEvent{false};    ///< True if this is data of an event monitored item
     UA_EventFilter eventFilter; ///< Event filter for events
-    uint32_t queueSize{1};      ///< Queue size for the monitored item
+    std::map<std::string, std::vector<OpcUABackendRegisterAccessorBase*>>
+        eventFields;       ///< Map of event fields and corresponding accessors
+    uint32_t queueSize{1}; ///< Queue size for the monitored item
 
     MonitorItem(const std::string& browseName, const UA_NodeId& node, OpcUABackendRegisterAccessorBase* accessor,
-        const uint32_t& queueSize = 1, const UA_EventFilter& filter = UA_EventFilter{}, bool isEvent = false)
-    : node(node), browseName(browseName), eventFilter(filter), isEvent(isEvent), queueSize(queueSize) {
-      accessors.push_back(accessor);
-    };
-    friend bool operator==(const MonitorItem& lhs, const MonitorItem& rhs) { return lhs.browseName == rhs.browseName; }
+        const uint32_t& queueSize = 1, const UA_EventFilter& filter = UA_EventFilter{}, bool isEvent = false,
+        bool isDataEvent = false);
+    friend bool operator==(const MonitorItem& lhs, const MonitorItem& rhs) {
+      if(lhs.isEvent && rhs.isEvent) {
+        return UA_EventFilter_equal(&lhs.eventFilter, &rhs.eventFilter);
+      }
+      return lhs.browseName == rhs.browseName;
+    }
+    bool operator==(const UA_EventFilter& other) const { return UA_EventFilter_equal(&eventFilter, &other); }
     bool operator==(const std::string& other) const { return browseName == other; }
   };
 
@@ -107,11 +114,13 @@ namespace ChimeraTK {
      * \param queueSize The queue size for the monitored item.
      * \param eventFilter The event filter to be used for the monitored item.
      * \param isEvent True if this is an event monitored item.
+     * \param isEventData True if this is an event data monitored item.
      *
      *  \remark Holds item lock.
      */
     void subscribe(const std::string& browseName, const UA_NodeId& node, OpcUABackendRegisterAccessorBase* accessor,
-        const uint32_t& queueSize, const UA_EventFilter& eventFilter, bool isEvent = false);
+        const uint32_t& queueSize, const UA_EventFilter& eventFilter, bool isEvent = false, bool isEventData = false,
+        const UA_UInt32& typeId = 0);
 
     void unsubscribe(const std::string& browseName, OpcUABackendRegisterAccessorBase* accessor);
 

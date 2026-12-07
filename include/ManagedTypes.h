@@ -55,7 +55,27 @@ namespace ChimeraTK {
      * This method is used to create a temporary object before moving it to the accessors
      * FutureQueue
      */
-    explicit ManagedDataValue(UA_DataValue* data);
+    explicit ManagedDataValue(const UA_DataValue* data);
+
+    /**
+     * Does not take ownership of the internal UA_DataVale - will not be cleared.
+     *
+     * This method is used to create a temporary object before moving it to the accessors
+     * FutureQueue
+     */
+    explicit ManagedDataValue(const UA_Variant* data, UA_DateTime sourceTime = UA_DateTime_now());
+
+    /**
+     * Does not take ownership of the internal UA_DataVale - will not be cleared.
+     *
+     * This method is used to create initial values for events.
+     * If a data event is initialized a zero-initialized value of the correct type is created.
+     * If a non-data event is initialized a default value with validity set to 1 is created.
+     * The source and server timestamps are set to the current time.
+     * \param isDataEvent True if this is an event data monitored item.
+     * \param typeId The data type of the event data monitored item.
+     */
+    explicit ManagedDataValue(const bool& isDataEvent, const UA_UInt32& typeId);
     ~ManagedDataValue();
     [[nodiscard]] bool hasValue() const { return _val.hasValue; };
 

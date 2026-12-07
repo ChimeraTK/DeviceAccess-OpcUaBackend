@@ -20,6 +20,7 @@ using namespace boost::unit_test_framework;
 #include "DummyServer.h"
 
 BOOST_AUTO_TEST_CASE(testMapFileEvents) {
+  BOOST_TEST_MESSAGE("Running test testMapFileEvents");
   ThreadedOPCUAServer dummy;
   dummy.start();
   BOOST_CHECK_EQUAL(true, dummy.checkConnection(ServerState::On));
@@ -50,6 +51,7 @@ BOOST_AUTO_TEST_CASE(testMapFileEvents) {
 }
 
 BOOST_AUTO_TEST_CASE(testMapFileEventsRequireWaitForNewData) {
+  BOOST_TEST_MESSAGE("Running test testMapFileEventsRequireWaitForNewData");
   ThreadedOPCUAServer dummy;
   dummy.start();
   BOOST_CHECK_EQUAL(true, dummy.checkConnection(ServerState::On));
@@ -64,6 +66,7 @@ BOOST_AUTO_TEST_CASE(testMapFileEventsRequireWaitForNewData) {
 }
 
 BOOST_AUTO_TEST_CASE(testMapFileEventsUserType) {
+  BOOST_TEST_MESSAGE("Running test testMapFileEventsUserType");
   ThreadedOPCUAServer dummy;
   dummy.start();
   BOOST_CHECK_EQUAL(true, dummy.checkConnection(ServerState::On));
@@ -83,6 +86,7 @@ BOOST_AUTO_TEST_CASE(testMapFileEventsUserType) {
 }
 
 BOOST_AUTO_TEST_CASE(testMapFileEventsForwardInitialValue) {
+  BOOST_TEST_MESSAGE("Running test testMapFileEventsForwardInitialValue");
   ThreadedOPCUAServer dummy;
   dummy.start();
   BOOST_CHECK_EQUAL(true, dummy.checkConnection(ServerState::On));
@@ -105,4 +109,36 @@ BOOST_AUTO_TEST_CASE(testMapFileEventsForwardInitialValue) {
   BOOST_CHECK_NO_THROW(regEventBool.read());
   dummy.server.fireEvent(100, 1, "Dummy/events/ctkEvent");
   BOOST_CHECK_NO_THROW(regEventBool.read());
+}
+
+BOOST_AUTO_TEST_CASE(testMapFileEventsDataFields) {
+  BOOST_TEST_MESSAGE("Running test testMapFileEventsDataFields");
+  ThreadedOPCUAServer dummy;
+  dummy.start();
+  BOOST_CHECK_EQUAL(true, dummy.checkConnection(ServerState::On));
+  std::stringstream ss;
+  ss << "(opcua:localhost?port=" << dummy.server.getPort() << "&map=opcua_map_xml.map)";
+  ChimeraTK::Device d(ss.str());
+  d.open();
+  d.activateAsyncRead();
+  BOOST_CHECK_EQUAL(true, d.isFunctional());
+  BOOST_CHECK_EQUAL(true, d.isOpened());
+  auto regEventCTK =
+      d.getVoidRegisterAccessor("Dummy/events/arbitraryEventWithData", {ChimeraTK::AccessMode::wait_for_new_data});
+  auto regDataFieldInt32 = d.getTwoDRegisterAccessor<int32_t>(
+      "Dummy/events/DataFieldInt32", 0, 0, {ChimeraTK::AccessMode::wait_for_new_data});
+  auto regDataFieldDouble = d.getTwoDRegisterAccessor<double>(
+      "Dummy/events/DataFieldDouble", 0, 0, {ChimeraTK::AccessMode::wait_for_new_data});
+  // initial value
+  BOOST_CHECK_NO_THROW(regEventCTK.read());
+  BOOST_CHECK_NO_THROW(regDataFieldInt32.read());
+  BOOST_CHECK_NO_THROW(regDataFieldDouble.read());
+  BOOST_CHECK_EQUAL(regDataFieldInt32[0][0], 0);
+  BOOST_CHECK_EQUAL(regDataFieldDouble[0][0], 0.0);
+  dummy.server.fireEvent(100, 1, "Dummy/events/arbitraryEventWithData");
+  BOOST_CHECK_NO_THROW(regEventCTK.read());
+  BOOST_CHECK_NO_THROW(regDataFieldInt32.read());
+  BOOST_CHECK_NO_THROW(regDataFieldDouble.read());
+  BOOST_CHECK_EQUAL(regDataFieldInt32[0][0], 42);
+  BOOST_CHECK_EQUAL(regDataFieldDouble[0][0], 42.0);
 }

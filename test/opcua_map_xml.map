@@ -12,5 +12,12 @@
   <event isChimeraTKEvent="true" queueSize="100">
     <targetName>Dummy/events/ctkEvent</targetName>
   </event>
-
+  <event isChimeraTKEvent="false">
+    <targetName>Dummy/events/arbitraryEventWithData</targetName>
+    <filter>/SourceName == String "Dummy/events/arbitraryEventWithData"</filter>
+    <data>
+      <field targetName="Dummy/events/DataFieldInt32" type="6">DataFieldInt32</field>
+      <field targetName="Dummy/events/DataFieldDouble" type="11">DataFieldDouble</field>
+    </data>
+  </event>
 </ctk:opcua_map>

@@ -7,6 +7,7 @@
  *  Created on: Nov 19, 2018
  *      Author: Klaus Zenker (HZDR)
  */
+#include "MapFile.h"
 #include "OPC-UA-Connection.h"
 #include "RegisterInfo.h"
 #include "SubscriptionManager.h"
@@ -224,14 +225,9 @@ namespace ChimeraTK {
     /**
      * Add a catalogue entry for an event.
      *
-     * \param nodeName The name of the target register name.
-     * \param sourceNode The node that triggered the event.
-     * \param filter The event filter that is used to filter the events.
-     * \param filterStr The event filter as string.
-     * \param queueSize The size of the event queue.
+     * \param event The event to be added.
      */
-    void addCatalogueEntryEvent(const std::shared_ptr<std::string>& nodeName, const UA_NodeId& sourceNode,
-        const UA_EventFilter& filter, const std::string& filterStr, const uint32_t& queueSize);
+    void addCatalogueEntryEvent(const MapEvent& event);
 
     /**
      * Browse for nodes of type Variable.

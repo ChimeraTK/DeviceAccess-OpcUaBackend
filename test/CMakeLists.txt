@@ -40,7 +40,7 @@ add_test(testWrite testWrite)
 
 add_executable(testCatalogueCache ${CMAKE_SOURCE_DIR}/test/testCatalogueCache.C)
 target_link_libraries(testCatalogueCache
-      PRIVATE open62541::open62541 ${PROJECT_NAME} ${Boost_LIBRARIES})
+      PRIVATE open62541::open62541 ${PROJECT_NAME} ${Boost_LIBRARIES} PkgConfig::LibXML++)
 add_test(testCatalogueCache testCatalogueCache)
 
 add_executable(testSubscription ${CMAKE_SOURCE_DIR}/test/testSubscription.C)

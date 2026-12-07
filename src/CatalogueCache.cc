@@ -193,13 +193,16 @@ namespace ChimeraTK::Cache {
       if(rc != UA_STATUSCODE_GOOD) {
         throw std::invalid_argument(std::string("Parse filter query failed: ") + UA_StatusCode_name(rc));
       }
+      MapEvent event{nodeId, namespaceId, name, true, queueSize, eventFilterStr};
+      event._eventFilter = filter;
+      event._targetName = name;
       if(isNumeric) {
-        catalogue.addPropertyVoid(
-            serverAddress, name, UA_NODEID_NUMERIC(namespaceId, std::stoul(nodeId)), filter, eventFilterStr, queueSize);
+        event._sourceNode = UA_NODEID_NUMERIC(namespaceId, std::stoul(nodeId));
+        catalogue.addPropertyVoid(serverAddress, event);
       }
       else {
-        catalogue.addPropertyVoid(serverAddress, name, UA_NODEID_STRING(namespaceId, const_cast<char*>(nodeId.c_str())),
-            filter, eventFilterStr, queueSize);
+        event._sourceNode = UA_NODEID_STRING(namespaceId, const_cast<char*>(nodeId.c_str()));
+        catalogue.addPropertyVoid(serverAddress, event);
       }
     }
     else {
