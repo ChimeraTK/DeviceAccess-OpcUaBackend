@@ -8,7 +8,6 @@
  *  Created on: Aug 7, 2024
  *      Author: Klaus Zenker (HZDR)
  */
-#include "OPC-UA-Backend.h"
 
 #include <libxml++/libxml++.h>
 #include <open62541/types.h>
@@ -51,10 +50,15 @@ namespace ChimeraTK {
     // Move assignment
     MapPV& operator=(MapPV&& other) noexcept;
   };
-
+  struct FieldData {
+    std::string _targetName{""}; ///< Name that is used in the device.
+    UA_UInt32 _dataType{0};      ///< Data type of the field
+    std::string _fieldName{""};  ///< Name of the field in the event
+    void* _value{nullptr}; ///< Pointer to the value of the field. This is a pointer to a value of the correct type.
+  };
   struct MapEvent {
     //@ToDo: Fields are not used because they are fixed in the backend to the fields needed.
-    std::vector<std::string> _fields;
+    std::vector<FieldData> _fields;
     UA_UInt16 _namespace;            ///< Namespace
     std::string _sourceNodeStr{""};  ///< Source node ID as string (if applicable)
     UA_UInt32 _sourceNodeInt{0};     ///< Source node ID as integer (if applicable)
@@ -79,7 +83,7 @@ namespace ChimeraTK {
      */
     MapEvent(const UA_UInt32& sourceID, const UA_UInt16& ns, const std::string& targetName,
         const bool& isChimeraTKEvent, const uint32_t& queueSize, const std::string& eventFilterStr,
-        const std::vector<std::string>& fields = {});
+        const std::vector<FieldData>& fields = {});
 
     /**
      * Construct MapElement for string node ID.
@@ -96,7 +100,7 @@ namespace ChimeraTK {
      */
     MapEvent(const std::string& sourceID, const UA_UInt16& ns, const std::string& targetName,
         const bool& isChimeraTKEvent, const uint32_t& queueSize, const std::string& eventFilter,
-        const std::vector<std::string>& fields = {});
+        const std::vector<FieldData>& fields = {});
     ~MapEvent();
 
     // Copy constructor - deep copy the NodeId

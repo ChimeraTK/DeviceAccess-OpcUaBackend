@@ -295,7 +295,8 @@ namespace ChimeraTK {
         backend->activateSubscriptionSupport();
       }
       backend->_subscriptionManager->subscribe(info->nodeBrowseName, info->id, this, info->queueSize, info->eventFilter,
-          info->dataDescriptor.fundamentalType() == DataDescriptor::FundamentalType::nodata);
+          info->isEvent, info->dataDescriptor.fundamentalType() != DataDescriptor::FundamentalType::nodata,
+          info->dataType);
       if(backend->_subscriptionManager->isAsyncReadActive()) {
         if(backend->_subscriptionManager->opcuaThread == nullptr) {
           backend->_subscriptionManager->start();
@@ -315,7 +316,7 @@ namespace ChimeraTK {
   template<typename UAType, typename CTKType>
   void OpcUABackendRegisterAccessor<UAType, CTKType>::doReadTransferSynchronously() {
     backend->checkActiveException();
-    if(info->dataDescriptor.fundamentalType() == DataDescriptor::FundamentalType::nodata) {
+    if(info->isEvent) {
       return; // no data to read for events
     }
     std::lock_guard<std::mutex> lock(backend->_connection->client_lock);

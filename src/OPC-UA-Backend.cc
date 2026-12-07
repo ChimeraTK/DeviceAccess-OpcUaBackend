@@ -42,8 +42,14 @@ namespace ChimeraTK {
       UA_LOG_WARNING(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND, "No client found in the stateCallback.");
       return;
     }
-    OpcUABackend::backendClients[client]->_connection->channelState = channelState;
-    OpcUABackend::backendClients[client]->_connection->sessionState = sessionState;
+    auto backend = OpcUABackend::backendClients[client];
+    if(!backend || !backend->_connection) {
+      UA_LOG_WARNING(
+          &OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND, "Backend or connection is null in stateCallback.");
+      return;
+    }
+    backend->_connection->channelState = channelState;
+    backend->_connection->sessionState = sessionState;
     switch(channelState) {
       case UA_SECURECHANNELSTATE_CLOSED:
         UA_LOG_DEBUG(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND, "The client is disconnected");
@@ -108,33 +114,39 @@ namespace ChimeraTK {
         break;
     }
     // when closing the device this does not need to be done
-    if(OpcUABackend::backendClients[client]->_opened) {
-      if(!OpcUABackend::backendClients[client]->_connection->isConnected() &&
-          OpcUABackend::backendClients[client]->_subscriptionManager) {
-        if(OpcUABackend::backendClients[client]->_subscriptionManager->isRunning()) {
-          OpcUABackend::backendClients[client]->_subscriptionManager->deactivateAllAndPushException(
-              "Client session is not open any more.");
+    if(backend->_opened) {
+      if(!backend->_connection->isConnected() && backend->_subscriptionManager) {
+        if(backend->_subscriptionManager->isRunning()) {
+          backend->_subscriptionManager->deactivateAllAndPushException("Client session is not open any more.");
         }
       }
     }
   }
 
   void OpcUABackend::inactivityCallback(UA_Client* client, UA_UInt32 subId, void* /*subContext*/) {
+    if(OpcUABackend::backendClients.count(client) == 0) {
+      UA_LOG_WARNING(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND, "No client found in inactivityCallback.");
+      return;
+    }
+    auto backend = OpcUABackend::backendClients[client];
+    if(!backend || !backend->_connection || !backend->_subscriptionManager) {
+      UA_LOG_WARNING(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
+          "Backend or connection is null in inactivityCallback.");
+      return;
+    }
     // when closing the device this does not need to be done
-    if(OpcUABackend::backendClients[client]->isFunctional()) {
-      if(OpcUABackend::backendClients[client]->_connection->isConnected() &&
-          OpcUABackend::backendClients[client]->_subscriptionManager) {
-        if(OpcUABackend::backendClients[client]->_subscriptionManager->isRunning() &&
-            OpcUABackend::backendClients[client]->_subscriptionManager->getSubscriptionID() == subId) {
+    if(backend->isFunctional()) {
+      if(backend->_connection->isConnected() && backend->_subscriptionManager) {
+        if(backend->_subscriptionManager->isRunning() && backend->_subscriptionManager->getSubscriptionID() == subId) {
           std::stringstream ss;
           ss << "No activity for subscriptions: " << subId;
-          OpcUABackend::backendClients[client]->_subscriptionManager->deactivateAllAndPushException(ss.str());
+          backend->_subscriptionManager->deactivateAllAndPushException(ss.str());
           /*
            *  Manually set session state to closed.
            *  When backend is recovered a new session will be created and thus the sessionState will be
            *  updated accordingly.
            */
-          OpcUABackend::backendClients[client]->_connection->sessionState = UA_SessionState::UA_SESSIONSTATE_CLOSED;
+          backend->_connection->sessionState = UA_SessionState::UA_SESSIONSTATE_CLOSED;
         }
       }
     }
@@ -237,8 +249,7 @@ namespace ChimeraTK {
         }
       }
       for(const auto& event : reader.events) {
-        addCatalogueEntryEvent(std::make_shared<std::string>(event._targetName), event._sourceNode, event._eventFilter,
-            event._eventFilterStr, event._queueSize);
+        addCatalogueEntryEvent(event);
       }
       UA_LOG_INFO(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
           "Set up OPC UA device from map file %s using XML reader.", _mapfile.c_str());
@@ -349,10 +360,8 @@ namespace ChimeraTK {
     _catalogue_filled = true;
   }
 
-  void OpcUABackend::addCatalogueEntryEvent(const std::shared_ptr<std::string>& nodeName, const UA_NodeId& sourceNode,
-      const UA_EventFilter& filter, const std::string& filterStr, const uint32_t& queueSize) {
-    _catalogue_mutable.addPropertyVoid(
-        _connection->serverAddress, *(nodeName.get()), sourceNode, filter, filterStr, queueSize);
+  void OpcUABackend::addCatalogueEntryEvent(const MapEvent& event) {
+    _catalogue_mutable.addPropertyVoid(_connection->serverAddress, event);
   }
 
   void OpcUABackend::addCatalogueEntry(
@@ -467,8 +476,14 @@ namespace ChimeraTK {
       return;
     }
     isReadonly = !(accessLevel & UA_ACCESSLEVELMASK_WRITE);
-    _catalogue_mutable.addProperty(
-        node, localNodeName, range, dataType, arrayLength, _connection->serverAddress, description, isReadonly);
+    try {
+      _catalogue_mutable.addProperty(
+          node, localNodeName, range, dataType, arrayLength, _connection->serverAddress, description, isReadonly);
+    }
+    catch(ChimeraTK::runtime_error& e) {
+      UA_LOG_ERROR(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND,
+          "Failed to add variable: %s to the catalogue with reason: %s.", localNodeName.c_str(), e.what());
+    }
   }
 
   void OpcUABackend::resetClient() {
@@ -750,7 +765,7 @@ namespace ChimeraTK {
     if(!parameters["connectionTimeout"].empty()) {
       connectionTimeout = std::stoul(parameters["connectionTimeout"]);
     }
-    UA_LOG_INFO(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND, "Connection timeout is set to: %uld ms",
+    UA_LOG_INFO(&OpcUABackend::backendLogger, UA_LOGCATEGORY_USERLAND, "Connection timeout is set to: %lu ms",
         connectionTimeout);
 
     UA_LogLevel logLevel = UA_LOGLEVEL_INFO;

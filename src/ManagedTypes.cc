@@ -23,9 +23,53 @@ namespace ChimeraTK {
     UA_DataValue_init(&_val);
   }
 
-  ManagedDataValue::ManagedDataValue(UA_DataValue* data) {
+  ManagedDataValue::ManagedDataValue(const bool& isDataEvent, const UA_UInt32& typeId) {
+    UA_DataValue value;
+    UA_DataValue_init(&value);
+
+    if(isDataEvent) {
+      // Create a zero-initialized value of the correct type
+      void* initialValue = UA_new(&UA_TYPES[typeId]);
+      memset(initialValue, 0, UA_TYPES[typeId].memSize);
+
+      UA_Variant_setScalar(&value.value, initialValue, &UA_TYPES[typeId]);
+    }
+    else {
+      // Set validity to 1 because no data was sent yet
+      UA_UInt32 validity = 1;
+      UA_Variant_setScalar(&value.value, &validity, &UA_TYPES[UA_TYPES_UINT32]);
+    }
+    value.hasValue = true;
+    value.sourceTimestamp = UA_DateTime_now();
+    value.hasSourceTimestamp = true;
+    value.serverTimestamp = UA_DateTime_now();
+    value.hasServerTimestamp = true;
+    value.hasStatus = true;
+    value.status = UA_STATUSCODE_GOOD;
+    // Using a temporary DataValue allows to use a deep copy of the variant and ensures that the initial value is copied correctly.
+    UA_DataValue_init(&_val);
+    UA_DataValue_copy(&value, &_val);
+    // Clear the temporary value without freeing the variant data since it's now owned by _val
+    value.value.data = nullptr;
+    value.value.arrayDimensions = nullptr;
+    UA_DataValue_clear(&value);
+  }
+
+  ManagedDataValue::ManagedDataValue(const UA_DataValue* data) {
     UA_DataValue_init(&_val);
     UA_DataValue_copy(data, &_val);
+  }
+
+  ManagedDataValue::ManagedDataValue(const UA_Variant* data, UA_DateTime sourceTime) {
+    UA_DataValue_init(&_val);
+    UA_Variant_copy(data, &_val.value);
+    _val.hasValue = true;
+    _val.sourceTimestamp = sourceTime;
+    _val.hasSourceTimestamp = true;
+    _val.serverTimestamp = UA_DateTime_now();
+    _val.hasServerTimestamp = true;
+    _val.hasStatus = true;
+    _val.status = UA_STATUSCODE_GOOD;
   }
 
   ManagedDataValue::ManagedDataValue(const ManagedDataValue& other) {
