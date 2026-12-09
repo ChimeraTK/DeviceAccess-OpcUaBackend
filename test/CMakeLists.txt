@@ -38,9 +38,11 @@ target_include_directories(testWrite
       PRIVATE ${CMAKE_SOURCE_DIR}/test/DummyServer)
 add_test(testWrite testWrite)
 
-add_executable(testCatalogueCache ${CMAKE_SOURCE_DIR}/test/testCatalogueCache.C)
+add_executable(testCatalogueCache ${CMAKE_SOURCE_DIR}/test/DummyServer/DummyServer.cc ${CMAKE_SOURCE_DIR}/test/testCatalogueCache.C)
 target_link_libraries(testCatalogueCache
-      PRIVATE open62541::open62541 ${PROJECT_NAME} ${Boost_LIBRARIES} PkgConfig::LibXML++)
+      PRIVATE open62541::open62541 ${PROJECT_NAME} ${Boost_LIBRARIES} PkgConfig::LibXML++ ChimeraTK::ChimeraTK-DeviceAccess ${PROJECT_NAME})
+target_include_directories(testCatalogueCache
+      PRIVATE ${CMAKE_SOURCE_DIR}/test/DummyServer)      
 add_test(testCatalogueCache testCatalogueCache)
 
 add_executable(testSubscription ${CMAKE_SOURCE_DIR}/test/testSubscription.C)

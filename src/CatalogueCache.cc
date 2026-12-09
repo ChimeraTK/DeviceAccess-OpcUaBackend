@@ -9,6 +9,7 @@
 
 #include "CatalogueCache.h"
 
+#include "MapFile.h"
 #include "RegisterInfo.h"
 #include "XmlTools.h"
 
@@ -125,6 +126,8 @@ namespace ChimeraTK::Cache {
   void parseRegister(
       xmlpp::Element const* registerNode, OpcUaBackendRegisterCatalogue& catalogue, const std::string& serverAddress) {
     std::string nodeId, name, description, indexRange, eventFilterStr;
+    std::string fieldTargetName, fieldName;
+    uint32_t fieldDataType{0};
     bool isReadonly, isNumeric, isEvent;
     uint32_t typeId;
     uint16_t namespaceId;
@@ -185,6 +188,33 @@ namespace ChimeraTK::Cache {
           eventFilterStr = e->get_child_text()->get_content();
         }
       }
+      else if(nodeName == "DataField") {
+        // DataField element contains targetName, dataName, and fieldName child elements
+        // Handle case where DataField tag might be empty
+        for(auto* const dataFieldNode : e->get_children()) {
+          const auto* dataFieldElem = dynamic_cast<const xmlpp::Element*>(dataFieldNode);
+          if(dataFieldElem == nullptr) {
+            continue;
+          }
+          std::string dataFieldName = dataFieldElem->get_name();
+
+          if(dataFieldName == "targetName") {
+            if(dataFieldElem->has_child_text()) {
+              fieldTargetName = dataFieldElem->get_child_text()->get_content();
+            }
+          }
+          else if(dataFieldName == "dataName") {
+            if(dataFieldElem->has_child_text()) {
+              fieldDataType = std::stoul(dataFieldElem->get_child_text()->get_content());
+            }
+          }
+          else if(dataFieldName == "fieldName") {
+            if(dataFieldElem->has_child_text()) {
+              fieldName = dataFieldElem->get_child_text()->get_content();
+            }
+          }
+        }
+      }
     }
     if(isEvent) {
       UA_EventFilter filter;
@@ -196,6 +226,16 @@ namespace ChimeraTK::Cache {
       MapEvent event{nodeId, namespaceId, name, true, queueSize, eventFilterStr};
       event._eventFilter = filter;
       event._targetName = name;
+
+      // Add parsed FieldData if available
+      if(!fieldName.empty() && fieldDataType != 0 && !fieldTargetName.empty()) {
+        FieldData fieldData;
+        fieldData._targetName = fieldTargetName;
+        fieldData._dataType = fieldDataType;
+        fieldData._fieldName = fieldName;
+        event._fields.push_back(fieldData);
+      }
+
       if(isNumeric) {
         event._sourceNode = UA_NODEID_NUMERIC(namespaceId, std::stoul(nodeId));
         catalogue.addPropertyVoid(serverAddress, event);
@@ -266,5 +306,16 @@ namespace ChimeraTK::Cache {
     queueSizeTag->set_child_text(std::to_string(r.queueSize));
     auto* eventFilterTag = registerTag->add_child("eventFilter");
     eventFilterTag->set_child_text(r.eventFilterStr);
+
+    auto* dataFieldTag = registerTag->add_child("DataField");
+
+    auto* targetNameTag = dataFieldTag->add_child("targetName");
+    targetNameTag->set_child_text(r.eventFieldData._targetName);
+
+    auto* dataNameTag = dataFieldTag->add_child("dataName");
+    dataNameTag->set_child_text(std::to_string(r.eventFieldData._dataType));
+
+    auto* fieldNameTag = dataFieldTag->add_child("fieldName");
+    fieldNameTag->set_child_text(r.eventFieldData._fieldName);
   }
 } // namespace ChimeraTK::Cache

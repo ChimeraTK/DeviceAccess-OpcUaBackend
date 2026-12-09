@@ -183,7 +183,7 @@ namespace ChimeraTK {
           filterContent = defaultSelect;
         }
         // if a non CTK event with no data is subscribed the Validity data filter will fail and set the Validity to 0 in
-        // the event handler.
+        // the event handler. See also OPCUASubscriptionManager::eventHandler
         fields.emplace_back(name, UA_TYPES_UINT32, "Validity");
         filterContent = defaultSelect;
         if(filterElement) {

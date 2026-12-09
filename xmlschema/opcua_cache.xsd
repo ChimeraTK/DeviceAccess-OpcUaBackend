@@ -85,6 +85,31 @@
                     <xs:documentation> The event filter for the event. </xs:documentation>
                 </xs:annotation>
             </xs:element>
+            <xs:element type="ctkbackend:dataFieldType" name="DataField" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation> Event data field information containing target name, data type, and field name. </xs:documentation>
+                </xs:annotation>
+            </xs:element>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="dataFieldType">
+        <xs:sequence>
+            <xs:element type="xs:string" name="targetName">
+                <xs:annotation>
+                    <xs:documentation> Name that is used in the device for this event field. </xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element type="xs:integer" name="dataName">
+                <xs:annotation>
+                    <xs:documentation> Data type of the event field (OPC UA type ID). </xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element type="xs:string" name="fieldName">
+                <xs:annotation>
+                    <xs:documentation> Name of the field in the OPC UA event. </xs:documentation>
+                </xs:annotation>
+            </xs:element>
         </xs:sequence>
     </xs:complexType>
 
