@@ -101,5 +101,10 @@
     <isEvent>1</isEvent>
     <queueSize>100</queueSize>
     <eventFilter>SELECT /Time, /EventType WHERE /SourceName == String "Trigger_SampleEvent"</eventFilter>
+    <DataField>
+      <targetName>eventField</targetName>
+      <dataName>11</dataName>
+      <fieldName>Message</fieldName>
+    </DataField>
   </register>
 </ctk:catalogue>
