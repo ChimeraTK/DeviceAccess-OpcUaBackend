@@ -37,15 +37,13 @@ namespace ChimeraTK {
                                 ///< twice in deactivateAllAndPushException
     std::string browseName;     ///< browseName - used to compare monitored items -> \ToDo: use NodeStore?!
     bool isEvent{false};        ///< True if this is an event monitored item
-    bool isDataEvent{false};    ///< True if this is data of an event monitored item
     UA_EventFilter eventFilter; ///< Event filter for events
     std::map<std::string, std::vector<OpcUABackendRegisterAccessorBase*>>
         eventFields;       ///< Map of event fields and corresponding accessors
     uint32_t queueSize{1}; ///< Queue size for the monitored item
 
     MonitorItem(const std::string& browseName, const UA_NodeId& node, OpcUABackendRegisterAccessorBase* accessor,
-        const uint32_t& queueSize = 1, const UA_EventFilter& filter = UA_EventFilter{}, bool isEvent = false,
-        bool isDataEvent = false);
+        const uint32_t& queueSize = 1, const UA_EventFilter& filter = UA_EventFilter{}, bool isEvent = false);
     friend bool operator==(const MonitorItem& lhs, const MonitorItem& rhs) {
       if(lhs.isEvent && rhs.isEvent) {
         return UA_EventFilter_equal(&lhs.eventFilter, &rhs.eventFilter);
@@ -114,12 +112,11 @@ namespace ChimeraTK {
      * \param queueSize The queue size for the monitored item.
      * \param eventFilter The event filter to be used for the monitored item.
      * \param isEvent True if this is an event monitored item.
-     * \param isEventData True if this is an event data monitored item.
      *
      *  \remark Holds item lock.
      */
     void subscribe(const std::string& browseName, const UA_NodeId& node, OpcUABackendRegisterAccessorBase* accessor,
-        const uint32_t& queueSize, const UA_EventFilter& eventFilter, bool isEvent = false, bool isEventData = false,
+        const uint32_t& queueSize, const UA_EventFilter& eventFilter, bool isEvent = false,
         const UA_UInt32& typeId = 0);
 
     void unsubscribe(const std::string& browseName, OpcUABackendRegisterAccessorBase* accessor);
