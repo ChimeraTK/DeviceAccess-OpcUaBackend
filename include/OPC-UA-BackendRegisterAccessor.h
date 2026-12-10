@@ -294,9 +294,8 @@ namespace ChimeraTK {
       if(!backend->_subscriptionManager) {
         backend->activateSubscriptionSupport();
       }
-      backend->_subscriptionManager->subscribe(info->nodeBrowseName, info->id, this, info->queueSize, info->eventFilter,
-          info->isEvent, info->dataDescriptor.fundamentalType() != DataDescriptor::FundamentalType::nodata,
-          info->dataType);
+      backend->_subscriptionManager->subscribe(
+          info->nodeBrowseName, info->id, this, info->queueSize, info->eventFilter, info->isEvent, info->dataType);
       if(backend->_subscriptionManager->isAsyncReadActive()) {
         if(backend->_subscriptionManager->opcuaThread == nullptr) {
           backend->_subscriptionManager->start();
@@ -347,16 +346,24 @@ namespace ChimeraTK {
           // Fill the NDRegisterAccessor buffer
           this->accessData(i) = toCTK.convert(value);
         }
-        this->setDataValidity(DataValidity::ok);
+        if(data.getSourceTime() == 0) {
+          // The initial value for data from events is set to 0 as well as the source time.
+          // See also ManagedDataValue(const bool& isDataEvent, const UA_UInt32& typeId) which is used to create the
+          // initial value for event data.
+          this->setDataValidity(DataValidity::faulty);
+        }
+        else {
+          this->setDataValidity(DataValidity::ok);
+        }
       }
       else {
         // in case of an event the validity is encoded in the data value
         UA_UInt32* tmp = (UA_UInt32*)(data.getValue());
         if((*tmp) == 1) {
-          this->setDataValidity(DataValidity::ok);
+          this->setDataValidity(DataValidity::faulty);
         }
         else {
-          this->setDataValidity(DataValidity::faulty);
+          this->setDataValidity(DataValidity::ok);
         }
       }
     }

@@ -26,10 +26,8 @@
 namespace ChimeraTK {
 
   MonitorItem::MonitorItem(const std::string& browseName, const UA_NodeId& node,
-      OpcUABackendRegisterAccessorBase* accessor, const uint32_t& queueSize, const UA_EventFilter& filter, bool isEvent,
-      bool isDataEvent)
-  : node(node), browseName(browseName), eventFilter(filter), isEvent(isEvent), queueSize(queueSize),
-    isDataEvent(isDataEvent) {
+      OpcUABackendRegisterAccessorBase* accessor, const uint32_t& queueSize, const UA_EventFilter& filter, bool isEvent)
+  : node(node), browseName(browseName), eventFilter(filter), isEvent(isEvent), queueSize(queueSize) {
     if(isEvent) {
       eventFields[accessor->info->eventFieldData._fieldName].push_back(accessor);
     }
@@ -129,20 +127,9 @@ namespace ChimeraTK {
       for(auto& item : _items) {
         item.active = true;
         if(item.isEvent) {
-          if(item.active) {
-            UA_DataValue value;
-            UA_DataValue_init(&value);
-            UA_UInt32 validity = 1;
-            UA_Variant_setScalar(&value.value, &validity, &UA_TYPES[UA_TYPES_UINT32]);
-            value.hasValue = true;
-            value.sourceTimestamp = UA_DateTime_now();
-            value.hasSourceTimestamp = true;
-            value.serverTimestamp = UA_DateTime_now();
-            value.hasServerTimestamp = true;
-            value.hasStatus = true;
-            value.status = UA_STATUSCODE_GOOD;
-            for(auto& accessor : item.accessors) {
-              ManagedDataValue data(&value);
+          for(auto& field : item.eventFields) {
+            for(auto& accessor : field.second) {
+              ManagedDataValue data(field.first != "Validity", accessor->info->eventFieldData._dataType);
               accessor->notifications.push_overwrite(std::move(data));
             }
           }
@@ -400,7 +387,7 @@ namespace ChimeraTK {
             if(item.active) {
               for(auto& field : item.eventFields) {
                 for(auto& accessor : field.second) {
-                  ManagedDataValue data(item.isDataEvent, accessor->info->eventFieldData._dataType);
+                  ManagedDataValue data(field.first != "Validity", accessor->info->eventFieldData._dataType);
                   accessor->notifications.push_overwrite(std::move(data));
                 }
               }
@@ -443,7 +430,7 @@ namespace ChimeraTK {
 
   void OPCUASubscriptionManager::subscribe(const std::string& browseName, const UA_NodeId& node,
       OpcUABackendRegisterAccessorBase* accessor, const uint32_t& queueSize, const UA_EventFilter& eventFilter,
-      bool isEvent, bool isEventData, const UA_UInt32& typeId) {
+      bool isEvent, const UA_UInt32& typeId) {
     //\ToDo: Check if already monitored based on node using the NodeStore?!
     std::deque<MonitorItem>::iterator it;
     mutex.lock();
@@ -456,7 +443,7 @@ namespace ChimeraTK {
 
     if(it == _items.end()) {
       /* Request monitoring for the node of interest. */
-      MonitorItem item(browseName, node, accessor, queueSize, eventFilter, isEvent, isEventData);
+      MonitorItem item(browseName, node, accessor, queueSize, eventFilter, isEvent);
       _items.push_back(item);
 
       mutex.unlock();
@@ -478,6 +465,7 @@ namespace ChimeraTK {
       OpcUABackendRegisterAccessorBase* tmp = nullptr;
       if(isEvent) {
         it->eventFields[accessor->info->eventFieldData._fieldName].push_back(accessor);
+        tmp = it->eventFields[accessor->info->eventFieldData._fieldName].back();
       }
       else {
         tmp = it->accessors.back();
@@ -508,7 +496,7 @@ namespace ChimeraTK {
           }
         }
         else {
-          ManagedDataValue data(isEventData, typeId);
+          ManagedDataValue data(tmp->info->eventFieldData._fieldName != "Validity", typeId);
           accessor->notifications.push_overwrite(std::move(data));
         }
       }

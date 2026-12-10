@@ -300,8 +300,7 @@ namespace ChimeraTK::Cache {
     indexRangeTag->set_child_text(static_cast<std::string>(r.indexRange));
 
     auto* isEventTag = registerTag->add_child("isEvent");
-    isEventTag->set_child_text(
-        std::to_string(r.dataDescriptor.fundamentalType() == ChimeraTK::DataDescriptor::FundamentalType::nodata));
+    isEventTag->set_child_text(std::to_string(r.isEvent));
     auto* queueSizeTag = registerTag->add_child("queueSize");
     queueSizeTag->set_child_text(std::to_string(r.queueSize));
     auto* eventFilterTag = registerTag->add_child("eventFilter");

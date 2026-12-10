@@ -31,7 +31,6 @@ namespace ChimeraTK {
       // Create a zero-initialized value of the correct type
       void* initialValue = UA_new(&UA_TYPES[typeId]);
       memset(initialValue, 0, UA_TYPES[typeId].memSize);
-
       UA_Variant_setScalar(&value.value, initialValue, &UA_TYPES[typeId]);
     }
     else {
@@ -39,8 +38,8 @@ namespace ChimeraTK {
       UA_UInt32 validity = 1;
       UA_Variant_setScalar(&value.value, &validity, &UA_TYPES[UA_TYPES_UINT32]);
     }
+    value.sourceTimestamp = 0; // No data has been sent yet, so the source timestamp is set to 0
     value.hasValue = true;
-    value.sourceTimestamp = UA_DateTime_now();
     value.hasSourceTimestamp = true;
     value.serverTimestamp = UA_DateTime_now();
     value.hasServerTimestamp = true;

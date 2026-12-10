@@ -71,7 +71,9 @@ namespace ChimeraTK {
      * This method is used to create initial values for events.
      * If a data event is initialized a zero-initialized value of the correct type is created.
      * If a non-data event is initialized a default value with validity set to 1 is created.
-     * The source and server timestamps are set to the current time.
+     * The server timestamps isset to the current time and the source timestamp is set to 0.
+     * This allows to identify initial values for event data (where the initial value is set to 0 and no validity
+     * informaiton is available).
      * \param isDataEvent True if this is an event data monitored item.
      * \param typeId The data type of the event data monitored item.
      */
